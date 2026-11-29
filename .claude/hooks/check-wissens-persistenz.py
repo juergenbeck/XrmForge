@@ -32,7 +32,7 @@ try:
     # stdin ebenfalls auf UTF-8: Claude Code liefert das Hook-JSON als UTF-8-Bytes; ohne
     # reconfigure liest Python auf Windows cp1252 und Umlaut-Prompts ('übergabe schreiben')
     # kommen als Mojibake an, der Handover-Regex greift dann nicht (empirisch belegt
-    # 2026-07-04 im Repo DeutscheBahn, ADR-2026-07-04-0840 dort).
+    # 2026-07-04 in einem anderen Repo der Familie).
     sys.stdin.reconfigure(encoding='utf-8', errors='replace')
 except Exception:
     pass
@@ -51,7 +51,7 @@ ALLES_GUT_RE = re.compile(r'\balles\s+gut\b', re.IGNORECASE)
 RESEARCH_RE = re.compile(r'"name":"(Read|Grep|Glob|WebFetch|WebSearch)"', re.IGNORECASE)
 PERSIST_NAME_RE = re.compile(r'"name":\s*"(Write|Edit)"', re.IGNORECASE)
 # Wissens-Write-Pfade dieses Repos (repo-spezifisch an die Doku-Struktur angepasst,
-# nicht die Markant-Defaults skills|architekturen|memory): der docs/-Baum, Skills und
+# nicht die Familien-Defaults skills|architekturen|memory): der docs/-Baum, Skills und
 # der Auto-Memory-Pfad. Ein Treffer setzt den Recherche-Block-Zähler zurück.
 PERSIST_PATH_RE = re.compile(r'"file_path":\s*"[^"]*(docs|skills|memory)', re.IGNORECASE)
 
@@ -141,7 +141,7 @@ def main():
             "3. handover-Datei aktualisieren, oder neu anlegen, falls noch keine existiert (aktueller Abschlussbericht-Stand).\n"
             "4. COMMIT plus PUSH: die Änderungen committen und pushen, sonst ist der Stand nicht wirklich gesichert.\n"
             "   Scoped committen (nur die eigenen Session-Änderungen, keine fremde Drift), Commit-Message mit echten\n"
-            "   Umlauten, Push gemäß Push-Regel nach Repo-Ort (Markant-Hauptrepo ohne Rückfrage). Ein Sessionabschluss\n"
+            "   Umlauten, Push gemäß Push-Regel des Repos. Ein Sessionabschluss\n"
             "   ohne Commit ist unvollständig.\n\n"
             "Ablage und Namenskonvention: references/handover-prompts.md (Datei-Namens- und Ablage-Konvention).\n"
             "Ist die Ablage nicht eindeutig zuordenbar, kurz fragen statt raten.")
