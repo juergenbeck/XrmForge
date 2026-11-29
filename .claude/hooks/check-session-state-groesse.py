@@ -51,7 +51,7 @@ STAND_LINES, STAND_BYTES = 400, 40 * 1024
 #
 # Für Cockpits gilt BEWUSST KEINE Zeilenschwelle (None). Die Zeilenzahl eines Cockpits
 # ist durch die Zahl der Ströme bestimmt und damit legitime Streuung, nicht Verfall: das
-# Cockpit von D365TestCenter-Workspace hat 350 Zeilen bei 93 Zeichen je Zeile und ist
+# Cockpit eines Repos der Familie hat 350 Zeilen bei 93 Zeichen je Zeile und ist
 # kerngesund, das Cockpit eines Kundenrepos führt 114 Ströme. Die Krankheit des Dateityps
 # sind fette Zellen, und die trifft ausschließlich die Byte-Schwelle. Eine zunächst
 # gesetzte Schwelle von 150 Zeilen fand am Bestand keinen einzigen echten Fall und
@@ -147,8 +147,8 @@ def zellengrenze(file_path):
 STAND_NAMES = ('session-state.md', 'sessionstate.md')
 
 # Selbst-erklärte, eingefrorene Archive sind kein Verfall, sondern korrekt verwaltete
-# Historie und dürfen beliebig groß sein. Belegt an XrmForge-Workspace
-# docs/05_traceability/session-state.md: 1.558 Zeilen, aber in Zeile 3 als EINGEFROREN
+# Historie und dürfen beliebig groß sein. Belegt an einem Repo der Familie
+# (docs/05_traceability/session-state.md): 1.558 Zeilen, aber in Zeile 3 als EINGEFROREN
 # ausgewiesen und per ADR-0006 zweimal abgelöst (erst STATE.md, dann cockpit.md). Solche
 # Dateien liegen nicht zwingend in einem sessions/- oder handover/-Ordner, der Pfad-Filter
 # oben greift dort also nicht.

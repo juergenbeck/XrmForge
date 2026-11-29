@@ -9,7 +9,7 @@ Maßstab (Jürgen, 14.09.2026, ADR-2026-09-14-085634): Jedes Repo soll sich anf�
 OneDrive, eine Sitzung startet also auf dem aktuellen Stand. Vom 30.08. bis 14.09.2026
 hat dieser Hook nur gemessen und gemeldet; das war ein Irrtum und ist aufgehoben.
 
-Die Bauart folgt zwei Messungen aus TOOL-0034 (30.08.2026), die weiter gelten:
+Die Bauart folgt zwei Messungen vom 30.08.2026, die weiter gelten:
 
 1. `git pull` schreibt und liest `.git/FETCH_HEAD`. Laufen mehrere git-Prozesse im selben
    Arbeitsbaum gleichzeitig, bricht der Rebase-Teil ab (157 Fehler in 180 Läufen mit drei

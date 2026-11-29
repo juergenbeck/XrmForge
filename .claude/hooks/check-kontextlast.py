@@ -604,7 +604,7 @@ REAKTION = {
 }
 
 UEBERGABE_HINWEIS = (
-    "Bei Übergabe: ordentliche Übergabe nach der Konvention des XrmForge-Workspace-Repos "
+    "Bei Übergabe: ordentliche Übergabe nach der Konvention des zugehörigen Workspace-Repos "
     "(dort liegen Session-State und Arbeitsregeln); dieses Produkt-Repo hat kein eigenes "
     "Session-System."
 )

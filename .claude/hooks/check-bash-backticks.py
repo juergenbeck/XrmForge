@@ -784,8 +784,8 @@ def main():
 
 
 # --- Selbstprobe -----------------------------------------------------------------------------
-# Positivfälle: (name, befehl, mindestzahl_treffer). Die ersten beiden sind die Vorfälle aus
-# DYN-12227 in der Bauart, in der sie abgesetzt wurden; die mit "codex-" beginnenden sind die
+# Positivfälle: (name, befehl, mindestzahl_treffer). Die ersten beiden sind die Vorfälle vom
+# 21. und 23.11.2026 in der Bauart, in der sie abgesetzt wurden; die mit "codex-" beginnenden sind die
 # Befunde der Codex-Zweitprüfung vom 23.11.2026, bei denen die erste Fassung den Kontext verlor.
 _POSITIV = [
     ('vorfall-2026-11-21',

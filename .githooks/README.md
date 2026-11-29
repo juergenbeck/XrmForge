@@ -313,7 +313,7 @@ Ordner- oder Vorgangsname mit einem Surrogat-Stamm blockt deshalb den Commit, ob
 Schreibweise im Bezeichner völlig korrekt ist. Backtick-Zitate ignoriert der Hook, das ist
 der Ausweg.
 
-Zwei Belege derselben Ursache: Am 27.08.2026 blockte `alho/pruefe_belegkette.py` über den
+Zwei Belege derselben Ursache: Am 27.08.2026 blockte `werkzeuge/pruefe_belegkette.py` über den
 Stamm `pruef`. Am 30.08.2026 blockte eine Nachricht, die den Vorgangsnamen
 `kontoabruf-doku-und-abloesungsregel` im Fließtext nannte, über den Stamm `abloesung`. Der
 zweite Fall ist der tückischere: Ein Ordnername ohne Dateiendung sieht wie Prosa aus, und man

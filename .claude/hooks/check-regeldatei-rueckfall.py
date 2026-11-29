@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SessionStart-Hook: meldet, wenn eine Regeldatei im Arbeitsbaum auf einen alten Stand zurückgefallen ist.
 
-Anlass (TOOL-0035, 02.09.2026): Die CLAUDE.md im Arbeitsbaum war byte-identisch mit dem
+Anlass (02.09.2026, in einem Kundenrepo): Die CLAUDE.md im Arbeitsbaum war byte-identisch mit dem
 committeten Stand vom 14.04.2026, also viereinhalb Monate alt, und zwar uncommittet. Sie
 nannte 15 Pflicht-Skills statt des Drei-Klassen-Modells, `.github/skills` statt
 `.claude/skills` und net472 statt net462. Aufgefallen ist es nur zufällig, weil die Datei
