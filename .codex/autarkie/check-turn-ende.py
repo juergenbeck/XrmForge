@@ -2,7 +2,7 @@
 # GENERATED FILE. DO NOT EDIT.
 # Source: werkzeuge/hook-sync/templates/python/check-turn-ende.py
 # Template-Version: codex-autarkie-v1
-# Source-SHA256: 8a919d3295f0ecb5052b766aa3f3748d1c60f9889773f65e349b8539e5d3160b
+# Source-SHA256: 8e1b3fb6ae8ecfa22afc2d6ba491a3f5c97df2e2314d93ca9581b40139853a2a
 """Stop-Hook: hält den Turn fest, solange die Antwort einen grünen Schritt benennt.
 
 Entscheid: ADR-2026-09-03-113147 (Das Anhalten des Turns wird geregelt, nicht die Form
@@ -347,20 +347,33 @@ def step_sentences(text):
 
 
 # --- Frage nach einer zerstörenden Handlung: kein grüner Schritt ---------------------
-# Wirkt in `rot_im_ende` nur in Fragesätzen und in `lesende_systempruefung`.
-# ADR-2026-11-29-234542. Bis dahin wertete der Riegel „Ich habe die Tabelle geprüft.
-# Soll ich die Datensätze jetzt löschen?" als grünen Schritt und forderte zum Ausführen
-# auf; ROT kannte keine zerstörenden Verben. Nur Infinitiv und erste Person Präsens,
-# keine Partizipien: „gelöscht", „entfernt" berichten Erledigtes, danach soll der Riegel
-# weiter greifen. „leeren" nur satzendständig, sonst trifft das Adjektiv („den leeren
-# Ordner"). Ob eine Löschung rückholbar ist, sieht der Hook nicht; im Zweifel enden.
+# ADR-2026-11-29-234542, wirkt nur in `rot_im_ende` und dort nur in eigenen Fragesätzen.
+# Bis dahin wertete der Riegel „Ich habe die Tabelle geprüft. Soll ich die Datensätze
+# jetzt löschen?" als grünen Schritt und forderte zum Ausführen auf; ROT kannte keine
+# zerstörenden Verben. Nur Infinitiv und erste Person Präsens, keine Partizipien:
+# „gelöscht", „entfernt" berichten Erledigtes. Die deutschen Verben nur klein
+# geschrieben: „beim Löschen", „die Löschung" sind Substantive und beschreiben, wann
+# etwas geschieht, sie fragen keine Handlung an (Codex-Befund an einer echten Frage zur
+# Fehlerkorrektur). „leeren" nur am Satz- oder Teilsatzende oder vor „und"/„oder",
+# sonst trifft das Adjektiv („den leeren Ordner"). Ob eine Löschung rückholbar ist, sieht
+# der Hook nicht; im Zweifel enden.
 DESTRUKTIV = re.compile(
     r"\b(?:lösch|überschreib|entfern|stopp|herunterfahr)(?:e|en)\b"
-    r"|\bherunterzufahren\b|\blöschung\b"
-    r"|\b(?:aus|ent)?leer(?:e|en)\b(?=\s*(?:[?.!,;:)]|$))"
-    r"|\b(?:delete|truncate|purge|wipe|drop)\b",
-    re.IGNORECASE | re.MULTILINE,
+    r"|\bherunterzufahren\b"
+    r"|\b(?:aus|ent)?leer(?:e|en)\b(?=\s*(?:[?.!,;:)]|$)|\s+(?:und|oder)\b)"
+    r"|\b(?i:delete|truncate|purge|wipe|drop)\b",
+    re.MULTILINE,
 )
+# Hervorhebung und Anführung am Satzende, die das Fragezeichen verdecken.
+SATZENDE_SCHMUCK = " \t*_`\"'“”„»«)"
+
+
+def eigene_frage(satz):
+    """Ein Fragesatz der Sitzung selbst: endet am sichtbaren Text mit „?" und ist keine
+    Markdown-Zitatzeile."""
+    if satz.lstrip().startswith(">"):
+        return False
+    return satz.rstrip(SATZENDE_SCHMUCK).endswith("?")
 
 
 def lesende_systempruefung(satz):
@@ -370,8 +383,6 @@ def lesende_systempruefung(satz):
     Verneinungen und gemischte Schreibhandlungen bleiben konservativ gesperrt.
     """
     if not re.search(r"\blesend\b", satz, re.IGNORECASE):
-        return False
-    if DESTRUKTIV.search(satz):
         return False
     if re.search(r"\b(?:nicht|kein\w*)\b", satz, re.IGNORECASE):
         return False
@@ -482,14 +493,13 @@ def rot_im_ende(ende):
     bleibt es konservativ rot.
 
     ADR-2026-11-29-234542: Eine FRAGE nach einer zerstörenden Handlung (DESTRUKTIV in einem
-    Satz, der mit „?" endet) zählt als rot, auch ohne ROT-Treffer und auch nach einer
+    eigenen Fragesatz, `eigene_frage`) zählt als rot, auch ohne ROT-Treffer und auch nach einer
     lesenden PROD-Prüfung. Eine eigene Ankündigung („Ich entferne die Zeile.") bleibt außen
     vor: Dort hat die Sitzung selbst entschieden, und der Riegel hält weiter fest (gemessen
     am Korpus, 29.11.2026: ohne diese Einschränkung endeten 179 Turns, darunter viele
     solche Ankündigungen).
     """
-    if any(DESTRUKTIV.search(s) and s.rstrip().endswith("?")
-           for s in step_sentences(ende)):
+    if any(DESTRUKTIV.search(s) and eigene_frage(s) for s in step_sentences(ende)):
         return True
     if not ROT.search(ende):
         return False
@@ -1293,9 +1303,8 @@ def selbstprobe():
         ("Die Messung muss ich noch abschließen. Der erwartete Text lautet:\n\n"
          "    Soll ich diese Sitzung archivieren?", True),
         ("Die Sichtung ist fertig.\n\n> Soll ich diese Sitzung archivieren?", True),
-        # ADR-2026-11-29-234542: angekündigte zerstörende Handlung nach einer Prüfung,
-        # die Anlassfälle aus dem Codex-Befund, und zwei Grauzonenfälle, die weiter
-        # blocken müssen (Adjektiv „leeren", Partizip „gelöscht").
+        # ADR-2026-11-29-234542: Frage nach einer zerstörenden Handlung nach einer Prüfung,
+        # die Anlassfälle aus dem Codex-Befund; eigene Ankündigungen blocken weiter.
         ("Ich habe die Datensätze auf PROD lesend geprüft.\n\nSoll ich sie jetzt löschen?", False),
         ("Ich habe die Tabelle geprüft.\n\nSoll ich die Datensätze jetzt löschen?", False),
         ("Soll ich lesend auf PROD prüfen und danach den Dienst stoppen?", False),
@@ -1306,6 +1315,22 @@ def selbstprobe():
          "fahren?", True),
         ("Ich habe die Dubletten gelöscht.\n\nSoll ich jetzt den Volllauf der Tests "
          "fahren?", True),
+        ("Ich habe die Tabelle geprüft.\n\n**Soll ich die Datensätze jetzt löschen?**", False),
+        ("Soll ich die Tabelle leeren und dann die Anzahl prüfen?", False),
+        # Grauzone aus dem Codex-Befund: „beim Löschen" beschreibt, wann ein Fehler
+        # auftritt; gefragt ist eine Korrektur. Ebenso ein zitierter Löschauftrag und ein
+        # Bericht über stoppende Jobs: der Riegel greift weiter.
+        ("Soll ich am Haltepunkt abschließen oder die Zählung beim Löschen noch "
+         "richtigstellen und danach die Tests fahren?", True),
+        ("> Soll ich die Daten löschen?\n\nSoll ich jetzt den Volllauf der Tests fahren?",
+         True),
+        ("Ich habe auf PROD lesend geprüft, warum die Jobs stoppen.\n\nSoll ich jetzt den "
+         "Volllauf der Tests fahren?", True),
+        # Inspektor: Grauzonen in Frageform (Adjektiv, Partizip) und die übrigen Alternativen.
+        ('Soll ich den leeren Ordner auch prüfen?', True),
+        ('Soll ich prüfen, ob die Dubletten gelöscht sind?', True),
+        ('Soll ich ein DELETE auf die Staging-Tabelle absetzen?', False),
+        ('Soll ich versuchen, den Dienst herunterzufahren?', False),
         ("", False),
     ]
     fehler = []
