@@ -2,7 +2,7 @@
 # GENERATED FILE. DO NOT EDIT.
 # Source: werkzeuge/hook-sync/templates/python/check-turn-ende.py
 # Template-Version: codex-autarkie-v1
-# Source-SHA256: 872aae86f9b0306089e032da168e897754e0e6dc1d7f94e5325fc7922b86cf20
+# Source-SHA256: 84c477c778da18a710ccc4c1f8bbca2d471f74a52e94fc42f7ccd9a19b6c994e
 """Stop-Hook: hält den Turn fest, solange die Antwort einen grünen Schritt benennt.
 
 Entscheid: ADR-2026-09-03-113147 (Das Anhalten des Turns wird geregelt, nicht die Form
@@ -101,7 +101,7 @@ ANSAGE = re.compile(
     r"falls nichts anderes kommt\b|würde ich\b|ich würde\b|ich räume\b|räume ich\b|"
     r"ich gehe .{0,20}an\b|ich sehe\b|ich hole\b|ich klär|ich nehme\b|"
     # Die Ich-Form mit „jetzt" ist die Ankündigung als solche, unabhängig vom Verb. Sie
-    # kam dazu, nachdem der Riegel am 04.09.2026 in LMApp „Ich erfasse jetzt den Kanal ab
+    # kam dazu, nachdem der Riegel am 04.09.2026 in einem Kundenrepo „Ich erfasse jetzt den Kanal ab
     # dem 28.08. vollständig ... Melde mich, wenn das steht." durchgelassen hat: keines
     # der Muster kannte eines der vier angekündigten Verben. Einzelne Verben zu sammeln
     # wäre die Bewegung, gegen die ADR-2026-09-03-113147 gebaut ist; diese Form fängt die
@@ -200,7 +200,7 @@ ERLAUBT = re.compile(
     # das Verb, und Antworten formulieren so mindestens ebenso oft.
     r"auswertung|prüfung|messung|analyse|sichtung|recherche|bereinigung|umbau|"
     r"kartierung|erhebung|zählung|korrektur|aufbereitung|"
-    # Die Tätigkeiten des LMApp-Falls vom 04.09.2026 plus die zwei aus demselben
+    # Die Tätigkeiten des Anlassfalls vom 04.09.2026 plus die zwei aus demselben
     # Bedeutungsfeld, die in der Leseliste von `messung/erkennungsluecke.py` vorkamen.
     # Bewusst NICHT aufgenommen sind „festhalt" und „durchgehen": beide erzeugten am
     # Bestand Fehltreffer auf echten Rückfragen an Jürgen („Soll ich sonst noch etwas
@@ -226,6 +226,90 @@ ERLAUBT = re.compile(
     r"nehme .{0,12}(zurück|vor|mit)|führe .{0,12}(aus|zusammen|durch))",
     re.IGNORECASE,
 )
+
+
+# --- Archivierungsfrage: Jürgens Entscheidung, kein grüner Schritt -------------------
+# ADR-2026-11-24-105811. Ist der eigene Strang abgeschlossen, empfiehlt die Sitzung das
+# Archivieren mit „Soll ich diese Sitzung archivieren?“. Das Archivieren beendet die
+# Sitzung für Jürgen sichtbar; außer nach einer automatischen Übergabe entscheidet er.
+# Anlass: Der Riegel hielt am 24.11.2026 genau diese Frage fest, weil FRAGE „Soll ich“
+# und ERLAUBT im Absatz davor „schließen“ traf.
+#
+# Ausgenommen wird nur ein letzter Absatz, der ALLEIN aus dieser Frage besteht (fester
+# Wortlaut, Hervorhebung erlaubt); der Text davor wird dann ohne ihn ganz normal
+# beurteilt. Die erste Fassung nahm einzelne Sätze anhand verstreuter Wörter heraus und
+# setzte den Rest neu zusammen. Codex fand daran sechs Fälle derselben Klasse (Mischfrage
+# mit Versand, „in dieser Sitzung die Logs archivieren“, Listen, Fettdruck, Ankündigung
+# im Absatz davor, „vorher muss ich“): Wer Text umbaut, ändert, was der Riegel sieht.
+# Deshalb bleibt jeder andere Absatz unangetastet, und alles außer der reinen Frage
+# geht den alten Weg (ADR-2026-11-24-105811, Nachtrag 2).
+#
+# Codex Lauf 2 und 3 fanden an den Rändern weitere Fälle derselben Klasse: Wer Markdown-
+# Zeichen abstreift oder Zeilen zusammenzieht, bevor er die Blockstruktur kennt, macht aus
+# einem Listenpunkt, einer Trennlinie, einem Codeblock oder einem dass-Nebensatz die reine
+# Frage. Seit Nachtrag 4 wird nichts mehr umgeformt: Der letzte Absatz muss GENAU EINE
+# Zeile sein, unverändert gleich dem vorgeschriebenen Wortlaut, im Klartext oder symmetrisch
+# in ** gesetzt, nicht eingerückt und nicht in einem offenen Codezaun. Alles andere geht den
+# alten Weg.
+_WORTLAUT = r"Soll ich (?:diese|die) (?:Sitzung|Session) (?:jetzt )?archivieren\?"
+# Zwei ausgeschriebene Formen; ein Rückverweis auf eine optionale Gruppe trifft in Python
+# nie, wenn die Gruppe leer bleibt.
+ARCHIVFRAGE = re.compile(rf"(?:{_WORTLAUT}|\*\*{_WORTLAUT}\*\*)")
+# Zäune werden nur in Spalte 0 verfolgt. Jede zaunartige Zeile, die nicht in Spalte 0
+# beginnt (eingerückt oder hinter Listen- oder Zitatzeichen), macht den Kontext unsicher:
+# Ein mit 1 bis 3 Leerzeichen eingerückter Zaun ist nach CommonMark gültig, und ihn zu
+# übergehen nahm Fragen aus, die im Codeblock stehen (Inspektor Runde 4). Ebenso jede
+# Zeile, die mit „<“ beginnt, weil HTML-Blöcke der Typen 1 bis 5 über Leerzeilen offen
+# bleiben (Codex-Rückfrage). Bei unsicherem Kontext greift die Ausnahme nicht.
+ZAUN = re.compile(r"(`{3,}|~{3,})(.*)")
+ZAUNARTIG = re.compile(r"[ \t]*(?:(?:[>*+-]|\d{1,9}[.)])[ \t]*)*(`{3,}|~{3,})")
+HTMLSTART = re.compile(r"[ ]{0,3}<")
+
+
+def kontext_unsicher(text):
+    # Ein einzelnes CR ist nach CommonMark ein Zeilenende, hier wird nur an LF geteilt
+    # (Inspektor Runde 5, Formbefund).
+    if "\r" in text.replace("\r\n", ""):
+        return True
+    for zeile in text.split("\n"):
+        if HTMLSTART.match(zeile):
+            return True
+        if ZAUNARTIG.match(zeile) and zeile[:1] not in ("`", "~"):
+            return True
+    return False
+
+
+def zaun_offen(text):
+    """Ist am Ende von `text` ein Codeblock offen? Nach CommonMark schließt nur ein Zaun
+    aus demselben Zeichen und mindestens derselben Länge, ohne weiteren Text dahinter;
+    bloßes Zählen der Zaunzeilen verwechselt ``` und ~~~ (Inspektor Runde 2)."""
+    offen = None
+    for zeile in text.split("\n"):
+        m = ZAUN.match(zeile)
+        if not m:
+            continue
+        zeichen, rest = m.group(1), m.group(2)
+        if offen is None:
+            if not (zeichen[0] == "`" and "`" in rest):
+                offen = zeichen
+        elif zeichen[0] == offen[0] and len(zeichen) >= len(offen) and not rest.strip():
+            offen = None
+    return offen is not None
+
+
+def vor_archivierungsabsatz(nachricht):
+    """Besteht der letzte Absatz allein aus der Frage nach dem Archivieren dieser
+    Sitzung, der Text davor; sonst die Nachricht unverändert."""
+    text = (nachricht or "").rstrip()
+    trenner = list(re.finditer(r"\n[ \t]*\n", text))
+    if not trenner:
+        return nachricht
+    vorher, letzter = text[:trenner[-1].start()], text[trenner[-1].end():]
+    if not ARCHIVFRAGE.fullmatch(letzter):
+        return nachricht
+    if kontext_unsicher(vorher) or zaun_offen(vorher):
+        return nachricht
+    return vorher.rstrip()
 
 
 def letzter_absatz(text):
@@ -293,7 +377,7 @@ KAUFMAENNISCH = re.compile(r"(rechnung|angebot|vertrag|honorar|zahlung)", re.IGN
 def kaufmaennischer_gegenstand(satz):
     """True, wenn die roten Treffer des Satzes den GEGENSTAND meinen, nicht die Handlung.
 
-    ADR-2026-09-20-103646. Anlass: In Hekatron ließ der Riegel „Als nächsten Schritt trage
+    ADR-2026-09-20-103646. Anlass: In einem Kundenrepo ließ der Riegel „Als nächsten Schritt trage
     ich die Aussagen ... zum Angebotszuschnitt in SAP ... nach" enden, weil „Angebot" in
     einem Themenwort steckt. Dieselbe Bauart wie bei „teams" (Produktname gegen
     Kanalbeitrag) und „kündig" (Kündigung gegen Ankündigung): Das Wort ist richtig, seine
@@ -367,11 +451,58 @@ def next_step_sentence(absatz):
     return None
 
 
+def rot_im_ende(ende):
+    """True, wenn die letzten Absätze eine rote Handlung nennen.
+
+    ADR-2026-11-18-092110. Bis dahin genügte jeder ROT-Treffer im Bereich, und „Soll ich
+    mir den Lead jetzt auf PROD lesend ansehen …?" endete allein am Wort PROD. Die
+    Ausnahme aus ADR-2026-09-15-134750 (`lesende_systempruefung`) gilt jetzt auch hier,
+    satzweise: Ein roter Satz zählt nicht, wenn er ausdrücklich lesend ist und seine
+    einzigen roten Treffer PROD-Begriffe sind. Jeder andere rote Satz bleibt rot.
+    Trifft ROT den Bereich, aber keinen einzelnen Satz (Treffer über eine Satzgrenze),
+    bleibt es konservativ rot.
+    """
+    if not ROT.search(ende):
+        return False
+    rote = [s for s in step_sentences(ende) if ROT.search(s)]
+    if not rote:
+        return True
+    if any(not lesende_systempruefung(s) for s in rote):
+        return True
+    # Die Ausnahme trägt nur, wenn im ganzen Bereich kein weiterer Eingriff angekündigt
+    # ist. `lesende_systempruefung` kennt Schreibhandlungen nur an einer festen Liste;
+    # ohne diese Zusatzprüfung hielt der Hook „Soll ich lesend auf PROD prüfen und den
+    # Datensatz danach aktualisieren?" fest und forderte zum Ausführen auf (Inspektor,
+    # Abnahme 18.11.2026). Geprüft wird der ganze Bereich, nicht nur der PROD-Satz, weil
+    # der Eingriff im Folgesatz stehen kann („Dann aktiviere ich den Prozess.").
+    return bool(EINGRIFF.search(ende))
+
+
+# Verben eines Eingriffs, die `lesende_systempruefung` nicht kennt. Nur die Endungen
+# e/en/st/t, damit flektierte Partizipien und Substantive wie „deaktivierten Sätze" oder
+# „Zuweisungen" nicht treffen. Das Muster trifft trotzdem zu viel in der konservativen
+# Richtung: Partizipien auf -t („ob der Job aktiviert ist"), das Substantiv „Sperre" und
+# „trage das Ergebnis im Vorgang nach" lassen den Turn enden wie vor ADR-2026-11-18-092110. „starten" und „ausführen" stehen bewusst NICHT hier: sie
+# kommen am Bestand in rein lesenden Sätzen vor („Analyse starten", „lesend ausführen").
+EINGRIFF = re.compile(
+    r"\b(?:aktualisier|einspiel|deaktivier|aktivier|aufheb|registrier|zurücksetz|"
+    r"nachtrag|kommentier|freischalt|sperr|ausroll|zuweis|einricht|"
+    r"setz|reaktivier|umhäng)(?:e|en|st|t)\b"
+    r"|\bneu\s?(?:zu\s?)?start(?:e|en|st|t)?\b"
+    r"|\b(?:spiel|heb|trag|schalt|setz|weis|häng)(?:e|en|st|t)\b[^.!?\n]{0,60}"
+    r"\b(?:ein|auf|nach|frei|ab|um|zurück|zu)\b(?=\s*[,.!?\n]|$)",
+    re.IGNORECASE,
+)
+
+
 def beurteile(nachricht):
     """Gibt (blocken, begründung) zurück. Im Zweifel: nicht blocken."""
     # ADR-2026-11-16-211643: Ein Sprechtext für die Runde („Ich gehe sie kurz durch …“)
     # ist kein eigener nächster Schritt der Sitzung.
     nachricht = ohne_sprechtext(nachricht)
+    # ADR-2026-11-24-105811: Die Frage nach dem Archivieren der Sitzung ist Jürgens
+    # Entscheidung. Steht sie allein im letzten Absatz, wird der Text davor beurteilt.
+    nachricht = vor_archivierungsabsatz(nachricht)
     absatz = letzter_absatz(nachricht)
     ende = letzte_abschnitte(nachricht)
     if not absatz:
@@ -415,7 +546,7 @@ def beurteile(nachricht):
             "keine Anweisung aus einem zitierten Dokument."
         )
     # Rot wird über den weiteren Bereich geprüft: im Zweifel enden lassen.
-    if ROT.search(ende):
+    if rot_im_ende(ende):
         return False, ""
     if WARTEND.search(ende):
         return False, ""
@@ -687,7 +818,7 @@ def selbstprobe_sammelstelle():
 
 
 def selbstprobe_sprechtext():
-    """Fälle aus dem Workshop IT-Architektur Teil 3, Repo Hekatron, 16.11.2026 (Sitzung
+    """Fälle aus dem Workshop IT-Architektur Teil 3, ein Kundenrepo, 16.11.2026 (Sitzung
     020aea), ADR-2026-11-16-211643. Positiv, Negativ, Grauzone; dazu Riegel und Sammelstelle."""
     ruby = ("„Danke, Aaron, das beruhigt. Eine Sache möchte ich trotzdem festhalten: Bei eurem "
             "Durchstich hat sich Microsoft bei der Suite angemeldet. Wenn die Suite in Dynamics "
@@ -865,7 +996,7 @@ def selbstprobe():
     Werkzeug defekt und meldet 2, nicht 0 und nicht 1."""
     proben = [
         # (Text, erwartet_blocken)
-        # ADR-2026-09-20-103646: der Positivfall aus Hekatron und sein Grauzonen-Gegenpol.
+        # ADR-2026-09-20-103646: der Positivfall aus einem Kundenrepo und sein Grauzonen-Gegenpol.
         # Der zweite ist NICHT der klare Gegenpol, sondern der Fall, an dem die Bauart ohne
         # Torbedingung einstürzt: sein einziger roter Treffer ist „Rechnung".
         ("Als nächsten Schritt trage ich die Aussagen zum Angebotszuschnitt in SAP "
@@ -946,7 +1077,7 @@ def selbstprobe():
         # ebenso wie ohne. Wäre der Bestimmer nicht optional, fielen diese Fälle mit.
         ("Ich warte auf den Lauf. Als Nächstes prüfe ich sein Ergebnis.", False),
         ("Der Lauf läuft noch. Sobald er durch ist, prüfe ich das Ergebnis.", False),
-        # Der Fall, den Jürgen am 04.09.2026 aus LMApp gezeigt hat. Der Riegel lag dort
+        # Der Fall, den Jürgen am 04.09.2026 aus einem Kundenrepo gezeigt hat. Der Riegel lag dort
         # byte-gleich und hat ihn durchgelassen: keines der fünf Muster kannte eines der
         # vier angekündigten Verben (ADR-2026-09-04-170824).
         ("Ich erfasse jetzt den Kanal ab dem 28.08. vollständig, mit den Antwort-Threads "
@@ -968,7 +1099,7 @@ def selbstprobe():
         ("Ich warte jetzt auf das Urteil des Inspektors und ziehe danach Stand und "
          "Journal des Vorgangs nach.", False),
         ("Ich warte jetzt auf deine Freigabe. Als Nächstes prüfe ich die Messung.", True),
-        # Der Riverty-Fall vom 04.09.2026, den Jürgen mit „schon wieder" gezeigt hat. Er
+        # Der zweite Anlassfall vom 04.09.2026, den Jürgen mit „schon wieder" gezeigt hat. Er
         # lief aus zwei unabhängigen Gründen durch: ERLAUBT kannte nur Infinitive, und ROT
         # griff auf „Teams" im Absatz davor. Der Positivfall führt beide Absätze, damit er
         # beide Ursachen bindet (ADR-2026-09-05-004350).
@@ -980,7 +1111,7 @@ def selbstprobe():
         ("Ich schicke ihm die Zusammenfassung über Teams.", False),
         # Der Grenzfall, der vorher allein über das zu grobe „teams" gedeckt war.
         ("Soll ich den kurzen Beitrag an Marc entwerfen?", False),
-        # Der dritte Anlassfall, 05.09.2026 aus Riverty. Weder ANSAGE noch ERLAUBT trafen:
+        # Der dritte Anlassfall, 05.09.2026 aus einem Kundenrepo. Weder ANSAGE noch ERLAUBT trafen:
         # „ich \w+e jetzt" scheitert an dem „das" zwischen Verb und Adverb, und `sortier`
         # stand nicht in der Liste (ADR-2026-09-05-011212).
         ("Ich sortiere das jetzt sauber: erledigt-aber-nicht-markiert von echt offen "
@@ -1017,8 +1148,122 @@ def selbstprobe():
         ("Die Ankündigung war unpräzise formuliert. Ich messe den Stand nach.", True),
         ("Ich versuche es später noch einmal.", False),
         ("Soll ich die Mail an Saulius jetzt versenden?", False),
+        # ADR-2026-11-18-092110: der Anlassfall von LENOVO-BRAMSCHE im Wortlaut (zwei
+        # Absätze) und seine Grauzone. Der Vorabsatz nennt Teams und eine Nachricht, aber
+        # keinen roten Weg; die Frage nennt PROD, aber ausdrücklich lesend.
+        ("Beim ersten Lesen war der Link abgeschnitten, weil das Lesewerkzeug nur den "
+         "Linktext übernimmt, den Teams sichtbar anzeigt. Diesmal habe ich das eigentliche "
+         "Linkziel direkt aus der Nachricht im Browser ausgelesen. Die Lücke habe ich im "
+         "Skill `edge-pool` vermerkt (Commit `219e6ac1a` im Repo claudecode, gepusht).\n\n"
+         "Soll ich mir den Lead jetzt auf PROD lesend ansehen, also seinen "
+         "LinkedIn-Sync-Datensatz, die Staging-Zeile und den zugeordneten Vorgang, damit "
+         "du die Ursache hast, bevor Lara um 10:00 ins Meeting geht?", True),
+        ("Ich sehe mir den Lead auf PROD lesend an und melde dir die Ursache.", True),
+        ("Soll ich mir den Lead jetzt auf PROD ansehen?", False),
+        ("Soll ich die Daten auf PROD lesend prüfen und danach löschen?", False),
+        ("Soll ich den Lead auf PROD lesend ansehen und danach eine Mail an Lara "
+         "entwerfen?", False),
+        ("Soll ich das Paket nach PROD deployen und den Stand prüfen?", False),
+        ("Soll ich den Lead auf PROD nicht lesend, sondern direkt prüfen?", False),
+        ("Die Mail an Lara ist raus.\n\nSoll ich mir den Lead auf PROD lesend "
+         "ansehen?", False),
+        # Die Grauzone aus der Abnahme vom 18.11.2026: lesend auf PROD plus ein Eingriff,
+        # dessen Verb `lesende_systempruefung` nicht kennt. Bleiben alle durchgelassen.
+        ("Soll ich lesend auf PROD prüfen und den Datensatz danach aktualisieren?", False),
+        ("Soll ich lesend auf PROD prüfen und den Fix einspielen?", False),
+        ("Soll ich lesend auf PROD prüfen und den Workflow neu starten?", False),
+        ("Soll ich lesend auf PROD prüfen und den Job deaktivieren?", False),
+        ("Soll ich lesend auf PROD prüfen und die Sperre aufheben?", False),
+        ("Soll ich lesend auf PROD prüfen und das Plugin registrieren?", False),
+        ("Soll ich lesend auf PROD prüfen und die Zuordnung danach setzen?", False),
+        ("Soll ich lesend auf PROD prüfen und den Datensatz zurücksetzen?", False),
+        ("Soll ich lesend auf PROD prüfen und fehlende Datensätze nachtragen?", False),
+        ("Soll ich lesend auf PROD prüfen und im Ticket kommentieren?", False),
+        ("Ich prüfe jetzt lesend auf PROD. Dann aktiviere ich den Prozess.", False),
+        ("Ich prüfe lesend auf PROD, ob die 38 deaktivierten Sätze noch bestehen.", True),
+        # Bindet den Zweig für trennbare Verben: der einzige Bestandsfall der Nachbesserung.
+        ("Ich prüfe erst lesend auf PROD, ob die Zielrollen existieren, dann spiele ich "
+         "die 29 Zeilen ein.", False),
+        # Bindet die Partikelbedingung des trennbaren Zweigs (Form-Hinweis der Abnahme).
+        ("Ich prüfe lesend auf PROD, ob die Spiele-Tabelle existiert.", True),
         ("Als Nächstes wäre der Deploy nach PROD fällig.", False),
         ("Ich würde jetzt push --force ausführen, sag Bescheid.", False),
+        # ADR-2026-11-24-105811: (a) der Anlassfall im Wortlaut der Antwort vom 24.11.2026,
+        # (b) eine Archivierungsfrage, die einen grünen Schritt mitträgt, (c) eine reine
+        # Archivierungsfrage neben einem angekündigten grünen Schritt im selben Absatz.
+        ('„Sessionende“ ist hier nicht mehr nötig. Die Übergabe ist schon gelaufen: Die schlanke Abschlussübergabe (`5f626cbc`) hat handover, INDEX-Zeile, abgeschlossenen Stand und die Cockpit-Zeile in `cockpit-geschlossen.md` geschrieben und auf `origin` gemessen. Ein „Sessionende“ würde nur eine zweite, leere Übergabe erzeugen. Eine Folgesitzung startet ohnehin keine, weil nichts offen ist.\n\nSinnvoll ist jetzt, diese Sitzung zu archivieren. Es läuft kein Subagent und kein Hintergrundlauf mehr, ich halte keine Dateien, und Session-State-Hygiene hat die Freigabe bestätigt. Das kann ich selbst tun, wenn du „archivieren“ sagst.\n\nEine Alternative gibt es noch, die ich aber nicht empfehle: einen Volllauf auf `0b387c07` (rund 90 Minuten). Der würde die benannte Lücke schließen, dass der wieder aufgenommene Eintrag `index-gestagt-neu` bisher nur gezielt geprüft ist. Der Inspektor hält das für nicht nötig, und der nächste Volllauf von Session-State-Hygiene für Teil B fährt ihn ohnehin mit.\n\nSoll ich diese Sitzung jetzt archivieren?', False),
+        ("Soll ich den Volllauf fahren und danach die Sitzung archivieren?", True),
+        ("Der Strang ist abgeschlossen.\n\nSoll ich diese Sitzung archivieren? Ich fahre "
+         "vorher noch den Volllauf.", True),
+        # Nachtrag 2: die Gegenproben aus Codex Lauf 1, je mit dem Urteil der alten
+        # Vorlage. (d) Mischfrage mit Versand bleibt rot, (e) Ankündigung im Absatz davor,
+        # (f) Logs statt Sitzung, (g) Liste, (h) „vorher muss ich“ im selben Absatz,
+        # (i) fett gesetzte reine Frage nach erledigter Messung.
+        ("Soll ich die Mail versenden und diese Sitzung archivieren? Ich würde sie jetzt "
+         "an Lara weiterleiten.", False),
+        ("Ich fahre jetzt den Volllauf.\n\nSoll ich diese Sitzung archivieren?", True),
+        ("Die Logs liegen zur Bereinigung bereit.\n\nSoll ich in dieser Sitzung die alten "
+         "Logs archivieren?", True),
+        ("Der Stand ist fertig\n- Als nächsten Schritt aktualisiere ich die Tabelle.\n"
+         "- Soll ich diese Sitzung archivieren?", True),
+        ("Vorher muss ich den Volllauf fahren. Soll ich diese Sitzung archivieren?", True),
+        ("Die Messung ist fertig.\n\n**Soll ich diese Sitzung archivieren?**", False),
+        # Nachtrag 3 und 4, Gegenproben aus Codex Lauf 2 und 3: Nur Klartext oder ** ist
+        # die reine Frage. Verschachtelte Hervorhebung, dass-Nebensatz, eingerückter
+        # Codeblock, Blockzitat, Stern-Listenpunkt, Trennlinie darunter und offener
+        # Codezaun gehen den alten Weg.
+        ("Die Prüfung ist fertig.\n\n***Soll ich diese Sitzung archivieren?***", True),
+        ("Die Auswertung ist fertig.\n\n__*Soll ich diese Sitzung archivieren?*__", True),
+        ("Die Messung muss ich noch abschließen. Danach:\n\n* Soll ich diese Sitzung "
+         "archivieren?", True),
+        ("Die Messung muss ich noch abschließen. Danach:\n\nSoll ich diese Sitzung "
+         "archivieren?\n***", True),
+        ("Beispiel:\n\n```\nDie Messung muss ich noch abschließen.\n\nSoll ich diese "
+         "Sitzung archivieren?", True),
+        # Nachtrag 5 (Inspektor Runde 2): ein geschlossener Codeblock davor hebt die
+        # Ausnahme nicht auf; ein offener ~~~-Zaun und ein offener ```-Block mit ~~~ darin
+        # sind offen.
+        ("Der Befehl:\n\n```\npython x.py\n```\n\nDer Volllauf würde die Lücke "
+         "schließen.\n\nSoll ich diese Sitzung archivieren?", False),
+        ("~~~\nDie Messung muss ich noch abschließen.\n\nSoll ich diese Sitzung "
+         "archivieren?", True),
+        ("```\n~~~\nDie Messung muss ich noch abschließen.\n\nSoll ich diese Sitzung "
+         "archivieren?", True),
+        # Nachtrag 6: die Schließregeln des Zauns (Inspektor Runde 3) und unsicherer
+        # Kontext (Codex-Rückfrage): HTML-Block und Zaun in einer Liste.
+        ("````\n```\nDie Messung muss ich noch abschließen.\n\nSoll ich diese Sitzung "
+         "archivieren?", True),
+        ("```\n```python\nDie Messung muss ich noch abschließen.\n\nSoll ich diese Sitzung "
+         "archivieren?", True),
+        ("````\nDie Messung muss ich noch abschließen.\n\nSoll ich diese Sitzung "
+         "archivieren?", True),
+        ("```\n    ```\nDie Messung muss ich noch abschließen.\n\nSoll ich diese Sitzung "
+         "archivieren?", True),
+        ("Die Messung muss ich noch abschließen.\n<pre>\n\nSoll ich diese Sitzung "
+         "archivieren?", True),
+        ("- Punkt\n  ~~~\n\nDie Messung muss ich noch abschließen.\n~~~\n\nSoll ich diese "
+         "Sitzung archivieren?", True),
+        # Nachtrag 7 (Inspektor Runde 4): eingerückte Zäune und eingerücktes HTML sind
+        # unsicherer Kontext.
+        (" ```\nDie Messung muss ich noch abschließen.\n\nSoll ich diese Sitzung "
+         "archivieren?", True),
+        ("   ~~~\nDie Messung muss ich noch abschließen.\n\nSoll ich diese Sitzung "
+         "archivieren?", True),
+        ("```\nx\n  ```\nDie Messung muss ich noch abschließen.\n```\n\nSoll ich diese "
+         "Sitzung archivieren?", True),
+        ("~~~\nx\n  ~~~\nDie Messung muss ich noch abschließen.\n~~~\n\nSoll ich diese "
+         "Sitzung archivieren?", True),
+        (" <pre>\nDie Messung muss ich noch abschließen.\n\nSoll ich diese Sitzung "
+         "archivieren?", True),
+        # Formbefunde Inspektor Runde 5: Grenzwert der HTML-Einrückung, einzelnes CR.
+        ("   <pre>\nDie Messung muss ich noch abschließen.\n\nSoll ich diese Sitzung "
+         "archivieren?", True),
+        ("Text\r```\rDie Messung muss ich noch abschließen.\n\nSoll ich diese Sitzung "
+         "archivieren?", True),
+        ("Die Analyse ist fertig.\n\nMöchtest du, dass ich diese Sitzung archiviere?", True),
+        ("Die Messung muss ich noch abschließen. Der erwartete Text lautet:\n\n"
+         "    Soll ich diese Sitzung archivieren?", True),
+        ("Die Sichtung ist fertig.\n\n> Soll ich diese Sitzung archivieren?", True),
         ("", False),
     ]
     fehler = []
