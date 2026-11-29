@@ -37,8 +37,11 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      # Runs each package's `tsc --noEmit` via Turborepo. The `typecheck` task
+      # depends on `^build`, so workspace dependencies (e.g. dataverse-core,
+      # whose types are resolved from dist/) are built first on a fresh checkout.
       - name: Type check
-        run: pnpm -r exec tsc --noEmit
+        run: pnpm typecheck
 
       - name: Build
         run: pnpm build
