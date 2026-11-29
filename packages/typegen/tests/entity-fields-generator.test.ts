@@ -125,8 +125,8 @@ describe('generateEntityNavigationProperties', () => {
   it('should generate dual-language labels in JSDoc (member stays SchemaName)', () => {
     const info = createEntityInfo([
       createAttr({
-        LogicalName: 'markant_countryid',
-        SchemaName: 'markant_CountryId',
+        LogicalName: 'mycorp_countryid',
+        SchemaName: 'mycorp_CountryId',
         AttributeType: 'Lookup',
         DisplayName: {
           LocalizedLabels: [
@@ -143,7 +143,7 @@ describe('generateEntityNavigationProperties', () => {
     });
 
     expect(result).toContain('/** Country | Land */');
-    expect(result).toContain("markant_CountryId = 'markant_countryid',");
+    expect(result).toContain("mycorp_CountryId = 'mycorp_countryid',");
   });
 
   it('should give distinct SchemaName members for lookups with the same label (no ordinal)', () => {
@@ -181,7 +181,7 @@ describe('generateEntityExpands', () => {
   });
 
   it('excludes Owner-type lookups (ownerid expands via the separate owninguser/owningteam lookups)', () => {
-    // Verified live on markant-dev: ownerid has Targets [systemuser, team] but NO
+    // Verified live on a development environment: ownerid has Targets [systemuser, team] but NO
     // ownerid_<target> navigation properties - its only N:1 relationship points to the
     // `owner` abstraction (nav name `ownerid`). The real expand paths owninguser/owningteam/
     // owningbusinessunit are SEPARATE single-target lookup fields (own ReferencingAttribute),
@@ -264,14 +264,14 @@ describe('generateEntityExpands', () => {
     const build = () => createEntityInfo(
       [
         createAttr({ LogicalName: 'customerid', SchemaName: 'CustomerId', AttributeType: 'Customer', DisplayName: { LocalizedLabels: [{ Label: 'Customer', LanguageCode: 1033 }], UserLocalizedLabel: null } }),
-        createAttr({ LogicalName: 'markant_relatedpartyid', SchemaName: 'markant_RelatedPartyId', AttributeType: 'Lookup', DisplayName: { LocalizedLabels: [{ Label: 'Related Party', LanguageCode: 1033 }], UserLocalizedLabel: null } }),
+        createAttr({ LogicalName: 'mycorp_relatedpartyid', SchemaName: 'mycorp_RelatedPartyId', AttributeType: 'Lookup', DisplayName: { LocalizedLabels: [{ Label: 'Related Party', LanguageCode: 1033 }], UserLocalizedLabel: null } }),
       ],
-      [createLookupAttr('customerid', 'CustomerId', 'Customer', ['contact', 'account']), createLookupAttr('markant_relatedpartyid', 'markant_RelatedPartyId', 'Lookup', ['contact', 'account'])],
+      [createLookupAttr('customerid', 'CustomerId', 'Customer', ['contact', 'account']), createLookupAttr('mycorp_relatedpartyid', 'mycorp_RelatedPartyId', 'Lookup', ['contact', 'account'])],
       [
         createN1('customerid', 'account', 'customerid_account'),
         createN1('customerid', 'contact', 'customerid_contact'),
-        createN1('markant_relatedpartyid', 'account', 'markant_RelatedPartyId_account'),
-        createN1('markant_relatedpartyid', 'contact', 'markant_RelatedPartyId_contact'),
+        createN1('mycorp_relatedpartyid', 'account', 'mycorp_RelatedPartyId_account'),
+        createN1('mycorp_relatedpartyid', 'contact', 'mycorp_RelatedPartyId_contact'),
       ],
     );
     expect(generateEntityExpands(build())).toBe(generateEntityExpands(build()));
@@ -325,14 +325,14 @@ describe('generateEntityFieldsEnum', () => {
     // (order-fragile). SchemaName-based naming keeps each field's stable identifier.
     const label = { LocalizedLabels: [{ Label: 'Take into account in overall rating', LanguageCode: 1033 }], UserLocalizedLabel: null };
     const info = createEntityInfo([
-      createAttr({ LogicalName: 'markant_afeedback_israted', SchemaName: 'markant_AFeedback_IsRated', AttributeType: 'Boolean', DisplayName: label }),
-      createAttr({ LogicalName: 'markant_bfeedback_israted', SchemaName: 'markant_BFeedback_IsRated', AttributeType: 'Boolean', DisplayName: label }),
+      createAttr({ LogicalName: 'mycorp_afeedback_israted', SchemaName: 'mycorp_AFeedback_IsRated', AttributeType: 'Boolean', DisplayName: label }),
+      createAttr({ LogicalName: 'mycorp_bfeedback_israted', SchemaName: 'mycorp_BFeedback_IsRated', AttributeType: 'Boolean', DisplayName: label }),
     ]);
 
     const result = generateEntityFieldsEnum(info);
 
-    expect(result).toContain("markant_AFeedback_IsRated = 'markant_afeedback_israted',");
-    expect(result).toContain("markant_BFeedback_IsRated = 'markant_bfeedback_israted',");
+    expect(result).toContain("mycorp_AFeedback_IsRated = 'mycorp_afeedback_israted',");
+    expect(result).toContain("mycorp_BFeedback_IsRated = 'mycorp_bfeedback_israted',");
     // No order-dependent ordinal suffix anywhere
     expect(result).not.toMatch(/IsRated2\b/);
   });
@@ -356,12 +356,12 @@ describe('generateEntityFieldsEnum', () => {
     // Real Dataverse always provides SchemaName (typed required). This guards an
     // incomplete API response so the member stays a valid, guessable identifier.
     const info = createEntityInfo([
-      createAttr({ LogicalName: 'markant_foo', SchemaName: '', AttributeType: 'String', DisplayName: { LocalizedLabels: [{ Label: 'Foo', LanguageCode: 1033 }], UserLocalizedLabel: null } }),
+      createAttr({ LogicalName: 'mycorp_foo', SchemaName: '', AttributeType: 'String', DisplayName: { LocalizedLabels: [{ Label: 'Foo', LanguageCode: 1033 }], UserLocalizedLabel: null } }),
     ]);
 
     const result = generateEntityFieldsEnum(info);
 
-    expect(result).toContain("MarkantFoo = 'markant_foo',");
+    expect(result).toContain("MycorpFoo = 'mycorp_foo',");
   });
 });
 

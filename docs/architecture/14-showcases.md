@@ -1,8 +1,8 @@
 # Showcases
 
-### 14.1 Markant WebResources (Production Showcase)
+### 14.1 Production Showcase
 
-Located in the XrmForge-Workspace repository under `docs/07_showcase/markant-webresources/`.
+WebResources of a production Dynamics 365 system (customer project, not published).
 
 - **30 WebResources** in `src/forms/` (account, contact, opportunity, lead, quote, email, task, etc.)
 - **1 shared library** (GDPR retention UI)
@@ -12,7 +12,7 @@ Located in the XrmForge-Workspace repository under `docs/07_showcase/markant-web
 - **Deploy script** (deploy.mjs) with @azure/identity auth, incremental deployment, hash-based change detection
 - **27 entities, 236 OptionSet enums, 95 form interfaces, 7 Custom API executors**
 
-### 14.2 LMApp WebResources (KI Comparison Showcase)
+### 14.2 AI Comparison Showcase
 
 Created during the KI comparison tests (Session 9). 18 legacy JavaScript form scripts (~8,400 lines) converted to TypeScript with XrmForge patterns.
 

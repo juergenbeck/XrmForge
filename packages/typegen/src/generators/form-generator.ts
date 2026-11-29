@@ -119,7 +119,7 @@ function toSafeFormName(formName: string): string {
 /**
  * Build the interface base name, avoiding redundant prefix.
  * "Account" + "Account" -> "Account" (not "AccountAccount")
- * "Lead" + "Markant Lead" -> "LeadMarkantLead"
+ * "Lead" + "Mycorp Lead" -> "LeadMycorpLead"
  */
 function buildFormBaseName(entityPascal: string, safeFormName: string): string {
   // If form name starts with entity name, don't prefix

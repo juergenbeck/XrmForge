@@ -76,7 +76,7 @@ const result = await Xrm.WebApi.retrieveRecord('account', id,
 
 const contact = parseLookup(result, Nav.PrimaryContact);   // { id, name, entityType } | null
 const status  = parseFormattedValue(result, 'statecode');  // "Active" instead of 0
-const types   = parseMultiSelect(result.markant_typesmulticode); // normalize to number[]
+const types   = parseMultiSelect(result.mycorp_typesmulticode); // normalize to number[]
 ```
 
 `formLookup()` / `formLookupId()` extract a lookup (with a brace-normalized GUID) straight from a form attribute:

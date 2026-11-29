@@ -72,8 +72,8 @@ This generates:
 
 ```javascript
 // account.js - global functions, raw strings, no type safety
-var LM = LM || {};
-LM.Account = {
+var Lab = Lab || {};
+Lab.Account = {
   onLoad: function(executionContext) {
     var formContext = executionContext.getFormContext();
     var name = formContext.getAttribute("name");           // generic Attribute

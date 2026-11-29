@@ -2,7 +2,7 @@ import { generateActionModule } from './dist/index.js';
 
 const unboundActionWithParams = {
   api: {
-    uniquename: 'markant_NormalizePhone',
+    uniquename: 'mycorp_NormalizePhone',
     bindingtype: 0,
     isfunction: false,
     boundentitylogicalname: null,

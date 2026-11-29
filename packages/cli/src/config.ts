@@ -57,7 +57,7 @@ export interface XrmForgeConfig {
   optionsets?: boolean;
   /** Generate Custom API Action/Function executors */
   actions?: boolean;
-  /** Only generate Custom APIs whose uniquename starts with this prefix (e.g. "markant_") */
+  /** Only generate Custom APIs whose uniquename starts with this prefix (e.g. "mycorp_") */
   actionsFilter?: string;
   /** Generate per-entity XxxFieldKinds constants for helpers typedFields (opt-in, default false; OE-18) */
   fieldKinds?: boolean;

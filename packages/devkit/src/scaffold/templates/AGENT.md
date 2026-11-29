@@ -67,7 +67,7 @@ import { typedForm } from '@xrmforge/helpers';
 import type { AccountLMFirmaFormTypeInfo } from '../../generated/forms/account.js';
 import { AccountLMFirmaFormFieldsEnum as Fields } from '../../generated/forms/account.js';
 
-export const onLoad = wrapHandler('LM.Account.onLoad', logger, (ctx) => {
+export const onLoad = wrapHandler('Lab.Account.onLoad', logger, (ctx) => {
   const form = typedForm<AccountLMFirmaFormTypeInfo>(ctx.getFormContext());
 
   // Direct field access - fully typed, IDE autocomplete works
@@ -160,14 +160,14 @@ hand-written map of **named constants used as computed keys** (never raw inline 
 import { typedFields } from '@xrmforge/helpers';
 
 // Cross-entity: a hand-written map of named constants (blank logical names, computed keys):
-const ADDR = { Line1: 'address1_line1', CountryId: 'markant_countryid' } as const;
+const ADDR = { Line1: 'address1_line1', CountryId: 'mycorp_countryid' } as const;
 const a = typedFields(fc, { [ADDR.Line1]: 'string', [ADDR.CountryId]: 'lookup' } as const);
 a[ADDR.Line1]?.getValue();                    // string | null (nullable, typed, auto-submits)
 a.controls[ADDR.CountryId]?.setDisabled(true);
 ```
 
 The keys MUST be named constants as **computed keys** (`[FieldsEnum.X]: 'kind'`), never raw inline
-field names (`markant_x: 'string'` or `'markant_x': 'string'`) - the validate-form gate flags the raw
+field names (`mycorp_x: 'string'` or `'mycorp_x': 'string'`) - the validate-form gate flags the raw
 form (Check 3c2), which eslint/tsc do not catch.
 
 **Single field with a variable (runtime) name: use `typedField`, not a mini-kindMap.**
@@ -292,14 +292,14 @@ compiles green but breaks at runtime (no tsc/eslint gate catches it):
 
 **Member naming:** `XxxFields`, `XxxNavigationProperties` and the form-level `XxxFormFieldsEnum` name their
 members after the attribute **SchemaName** (the cased logical name, e.g. `statecode` -> `StateCode`,
-`markant_kin` -> `markant_kin`), NOT the display label. The member is therefore guessable from the logical
+`mycorp_kin` -> `mycorp_kin`), NOT the display label. The member is therefore guessable from the logical
 name and stable across regenerations (renaming a field's label never shifts it, and two fields with the same
 label never collide). The human-readable label lives in the member's JSDoc (IDE tooltip). When unsure of a
 member name, derive it from the logical name (not the UI label).
 
 **Casing can be unexpected - read it, do not guess** (Runde 10 FW-6/F-LMA10-05): the SchemaName is Microsoft's,
-not normalized, so the casing is sometimes surprising - `emailaddress1` -> `EMailAddress1`, `lm_sprache` ->
-`lm_Sprache` (prefix lower, rest PascalCase), while a sibling field is all-lowercase (`lm_shipto_name`), and the
+not normalized, so the casing is sometimes surprising - `emailaddress1` -> `EMailAddress1`, `lab_sprache` ->
+`lab_Sprache` (prefix lower, rest PascalCase), while a sibling field is all-lowercase (`lab_shipto_name`), and the
 SAME logical field can be cased differently per entity (`statecode` -> `StateCode` on quote, `statuscode` ->
 `Statuscode` elsewhere). This is deliberate: 1:1 SchemaName keeps members deterministic and collision-free
 (normalizing would reintroduce the ordinal-disambiguation fragility). Do not guess the casing - read the member
@@ -331,7 +331,7 @@ parseLookup(apiResponse, AccountFields.TransactionCurrencyId);
   `XxxFields` is correct (F-LMA7-06).
 - **`getAttribute`/`getControl` on a LOOKUP need the BLANK name** (form-level `XxxFormFieldsEnum`
   member, or `XxxNavigationProperties.Lookup`), NEVER the entity `XxxFields.Lookup` value. The entity
-  `XxxFields` lookup member is already `_value`-form (`'_markant_roleid_value'`), which is the Web API
+  `XxxFields` lookup member is already `_value`-form (`'_mycorp_roleid_value'`), which is the Web API
   `$select` key, NOT a valid attribute name - `getAttribute` returns `null` and the whole branch
   silently no-ops (F-MK8-05). Prefer the form-level `XxxFormFieldsEnum` (blank for every field incl.
   lookups) for all `getAttribute`/`getControl`; reserve the entity `XxxFields` for `$select`/`$filter`.
@@ -506,7 +506,7 @@ await CancelInvoice.execute({ InvoiceId: recordId });
 ```
 
 **Workflow / System actions have NO generated executor** (Runde 10 FW-7). typegen reads only the
-`customapi` table, so a classic Workflow action (e.g. `markant_WFCreateProjectFromOpportunity`) or an OOB
+`customapi` table, so a classic Workflow action (e.g. `mycorp_WFCreateProjectFromOpportunity`) or an OOB
 system message (e.g. `SendEmail`) has no entry under `generated/actions/` - this is by design, not a
 generation gap (generating every OOB message would bloat `generated/`). Build it by hand with
 `createBoundAction`/`createUnboundAction` and pass the parameter metadata explicitly:
@@ -526,7 +526,7 @@ await sendEmail.execute(emailId, { IssueSend: true });
 
 ```typescript
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
-form.lm_zahlungsziel.setValue(new Date(date.getTime() + days * MS_PER_DAY));
+form.lab_zahlungsziel.setValue(new Date(date.getTime() + days * MS_PER_DAY));
 // NEVER: new Date(date.getTime() + days * 86400000)
 ```
 
@@ -573,9 +573,9 @@ All notification unique IDs must be in `constants.ts`, never inline raw strings:
 ```typescript
 // constants.ts:
 export const NOTIFICATION_IDS = {
-  genericError: 'lmapp.notification.generic-error',
-  saveWarning: 'lmapp.notification.save-warning',
-  addressMissing: 'lmapp.notification.address-missing',
+  genericError: 'labapp.notification.generic-error',
+  saveWarning: 'labapp.notification.save-warning',
+  addressMissing: 'labapp.notification.address-missing',
 } as const;
 
 // form script:
@@ -762,11 +762,11 @@ if (form.statuscode.getValue() === StatusCode.Gebucht) { ... }
 // BEFORE:
 `<condition attribute='statuscode' operator='in'><value>1</value><value>105710000</value></condition>`
 // AFTER:
-import { LmBestellungFields } from '../../generated/fields/lm_bestellung.js';
-import { LmBestellungStatusCode } from '../../generated/optionsets/lm_bestellung.js';
-`<condition attribute='${LmBestellungFields.StatusCode}' operator='in'>
-  <value>${LmBestellungStatusCode.Aktiv}</value>
-  <value>${LmBestellungStatusCode.InArbeit}</value>
+import { LabBestellungFields } from '../../generated/fields/lab_bestellung.js';
+import { LabBestellungStatusCode } from '../../generated/optionsets/lab_bestellung.js';
+`<condition attribute='${LabBestellungFields.StatusCode}' operator='in'>
+  <value>${LabBestellungStatusCode.Aktiv}</value>
+  <value>${LabBestellungStatusCode.InArbeit}</value>
 </condition>`
 ```
 

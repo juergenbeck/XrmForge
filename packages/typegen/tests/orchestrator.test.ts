@@ -581,7 +581,7 @@ describe('TypeGenerationOrchestrator', () => {
     const mockAccountInfo = createMockEntityInfo('account');
 
     const mockCustomApis = [{
-      api: { uniquename: 'markant_testaction', name: 'TestAction', isfunction: false, isprivate: false, bindingtype: 0, boundentitylogicalname: null },
+      api: { uniquename: 'mycorp_testaction', name: 'TestAction', isfunction: false, isprivate: false, bindingtype: 0, boundentitylogicalname: null },
       requestParameters: [],
       responseProperties: [],
     }];
@@ -617,7 +617,7 @@ describe('TypeGenerationOrchestrator', () => {
     const mockAccountInfo = createMockEntityInfo('account');
 
     const mockCustomApis = [
-      { api: { uniquename: 'markant_myaction', name: 'MyAction', isfunction: false, isprivate: false, bindingtype: 0, boundentitylogicalname: null }, requestParameters: [], responseProperties: [] },
+      { api: { uniquename: 'mycorp_myaction', name: 'MyAction', isfunction: false, isprivate: false, bindingtype: 0, boundentitylogicalname: null }, requestParameters: [], responseProperties: [] },
       { api: { uniquename: 'other_action', name: 'OtherAction', isfunction: false, isprivate: false, bindingtype: 0, boundentitylogicalname: null }, requestParameters: [], responseProperties: [] },
     ];
 
@@ -638,12 +638,12 @@ describe('TypeGenerationOrchestrator', () => {
       outputDir: './typings',
       labelConfig: { primaryLanguage: 1033 },
       generateActions: true,
-      actionsFilter: 'markant_',
+      actionsFilter: 'mycorp_',
     });
 
     const result = await orchestrator.generate();
 
-    // Should filter to only 1 action (markant_ prefix)
+    // Should filter to only 1 action (mycorp_ prefix)
     expect(result.totalFiles).toBeGreaterThan(0);
   });
 

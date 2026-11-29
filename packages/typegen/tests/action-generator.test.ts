@@ -10,7 +10,7 @@ import type { CustomApiTypeInfo } from '../src/metadata/custom-api-types.js';
 
 const unboundActionNoParams: CustomApiTypeInfo = {
   api: {
-    uniquename: 'markant_SimpleAction',
+    uniquename: 'mycorp_SimpleAction',
     bindingtype: 0,
     isfunction: false,
     boundentitylogicalname: null,
@@ -23,7 +23,7 @@ const unboundActionNoParams: CustomApiTypeInfo = {
 
 const unboundActionWithParams: CustomApiTypeInfo = {
   api: {
-    uniquename: 'markant_NormalizePhone',
+    uniquename: 'mycorp_NormalizePhone',
     bindingtype: 0,
     isfunction: false,
     boundentitylogicalname: null,
@@ -43,7 +43,7 @@ const unboundActionWithParams: CustomApiTypeInfo = {
 
 const boundAction: CustomApiTypeInfo = {
   api: {
-    uniquename: 'markant_winquote',
+    uniquename: 'mycorp_winquote',
     bindingtype: 1,
     isfunction: false,
     boundentitylogicalname: 'quote',
@@ -55,7 +55,7 @@ const boundAction: CustomApiTypeInfo = {
 
 const boundActionWithResult: CustomApiTypeInfo = {
   api: {
-    uniquename: 'markant_ValidateQuote',
+    uniquename: 'mycorp_ValidateQuote',
     bindingtype: 1,
     isfunction: false,
     boundentitylogicalname: 'quote',
@@ -71,7 +71,7 @@ const boundActionWithResult: CustomApiTypeInfo = {
 
 const boundActionWithParamsAndResult: CustomApiTypeInfo = {
   api: {
-    uniquename: 'markant_CloneQuote',
+    uniquename: 'mycorp_CloneQuote',
     bindingtype: 1,
     isfunction: false,
     boundentitylogicalname: 'quote',
@@ -88,7 +88,7 @@ const boundActionWithParamsAndResult: CustomApiTypeInfo = {
 
 const unboundActionWithResultOnly: CustomApiTypeInfo = {
   api: {
-    uniquename: 'markant_GetServerTime',
+    uniquename: 'mycorp_GetServerTime',
     bindingtype: 0,
     isfunction: false,
     boundentitylogicalname: null,
@@ -141,7 +141,7 @@ describe('generateActionDeclarations', () => {
   it('should generate bound action declarations', () => {
     const output = generateActionDeclarations([boundAction], false, 'quote');
     expect(output).not.toContain('declare namespace');
-    expect(output).toContain('markant_winquote'); // uniquename appears in JSDoc
+    expect(output).toContain('mycorp_winquote'); // uniquename appears in JSDoc
   });
 
   it('should generate function declarations without namespace', () => {
@@ -162,7 +162,7 @@ describe('generateActionDeclarations', () => {
     const output = generateActionDeclarations([unboundActionWithParams], false);
     expect(output).toContain('NormalizePhoneParams');
     // Der uniquename erscheint im JSDoc-Kommentar (gewollt, als Referenz)
-    expect(output).toContain('(markant_NormalizePhone)');
+    expect(output).toContain('(mycorp_NormalizePhone)');
   });
 
   it('should mark optional params with ?', () => {
@@ -182,13 +182,13 @@ describe('generateActionModule', () => {
 
   it('should generate executor for unbound action without params', () => {
     const output = generateActionModule([unboundActionNoParams], false);
-    expect(output).toContain("export const SimpleAction = /* @__PURE__ */ createUnboundAction('markant_SimpleAction')");
+    expect(output).toContain("export const SimpleAction = /* @__PURE__ */ createUnboundAction('mycorp_SimpleAction')");
   });
 
   it('should prefix every executor with a /* @__PURE__ */ annotation for tree-shaking (F-LMA9-01)', () => {
     // esbuild treats a top-level `const = call()` as potentially side-effecting unless the call
     // carries the pure annotation. Without it, importing one action from a large global module
-    // pulls every executor into the bundle (lmapp Runde 9: 200-244 kB form bundles). The factories
+    // pulls every executor into the bundle (real-world project, Runde 9: 200-244 kB form bundles). The factories
     // only build a closure object (no construction-time side effect), so the annotation is safe.
     const output = generateActionModule(
       [unboundActionNoParams, unboundActionWithParams, boundAction, boundActionWithResult],
@@ -203,7 +203,7 @@ describe('generateActionModule', () => {
 
   it('should generate executor with typed params and result', () => {
     const output = generateActionModule([unboundActionWithParams], false);
-    expect(output).toContain("export const NormalizePhone = /* @__PURE__ */ createUnboundAction<NormalizePhoneParams, NormalizePhoneResult>('markant_NormalizePhone',");
+    expect(output).toContain("export const NormalizePhone = /* @__PURE__ */ createUnboundAction<NormalizePhoneParams, NormalizePhoneResult>('mycorp_NormalizePhone',");
     expect(output).toContain("Input: { typeName: 'Edm.String', structuralProperty: 1 }");
     expect(output).toContain("AllowSuspicious: { typeName: 'Edm.Boolean', structuralProperty: 1 }");
   });
@@ -211,7 +211,7 @@ describe('generateActionModule', () => {
   it('should generate bound action executor', () => {
     const output = generateActionModule([boundAction], false);
     expect(output).toContain("import { createBoundAction } from '@xrmforge/helpers'");
-    expect(output).toContain("export const Winquote = /* @__PURE__ */ createBoundAction('markant_winquote', 'quote')");
+    expect(output).toContain("export const Winquote = /* @__PURE__ */ createBoundAction('mycorp_winquote', 'quote')");
   });
 
   it('should generate unbound function executor with result type', () => {
@@ -222,21 +222,21 @@ describe('generateActionModule', () => {
 
   it('should generate bound action with result type only', () => {
     const output = generateActionModule([boundActionWithResult], false);
-    expect(output).toContain("export const ValidateQuote = /* @__PURE__ */ createBoundAction<ValidateQuoteResult>('markant_ValidateQuote', 'quote')");
+    expect(output).toContain("export const ValidateQuote = /* @__PURE__ */ createBoundAction<ValidateQuoteResult>('mycorp_ValidateQuote', 'quote')");
     expect(output).toContain('export type ValidateQuoteResult');
     expect(output).not.toContain('ValidateQuoteParams');
   });
 
   it('should generate bound action with params and result types', () => {
     const output = generateActionModule([boundActionWithParamsAndResult], false);
-    expect(output).toContain("export const CloneQuote = /* @__PURE__ */ createBoundAction<CloneQuoteParams, CloneQuoteResult>('markant_CloneQuote', 'quote',");
+    expect(output).toContain("export const CloneQuote = /* @__PURE__ */ createBoundAction<CloneQuoteParams, CloneQuoteResult>('mycorp_CloneQuote', 'quote',");
     expect(output).toContain('export type CloneQuoteParams');
     expect(output).toContain('export type CloneQuoteResult');
   });
 
   it('should generate unbound action with result type only (no params)', () => {
     const output = generateActionModule([unboundActionWithResultOnly], false);
-    expect(output).toContain("export const GetServerTime = /* @__PURE__ */ createUnboundAction<GetServerTimeResult>('markant_GetServerTime')");
+    expect(output).toContain("export const GetServerTime = /* @__PURE__ */ createUnboundAction<GetServerTimeResult>('mycorp_GetServerTime')");
     expect(output).toContain('export type GetServerTimeResult');
     expect(output).not.toContain('GetServerTimeParams');
   });
@@ -250,7 +250,7 @@ describe('generateActionModule', () => {
 
   it('should include JSDoc with description', () => {
     const output = generateActionModule([unboundActionWithParams], false);
-    expect(output).toContain('/** Normalisiert Telefonnummern (markant_NormalizePhone) */');
+    expect(output).toContain('/** Normalisiert Telefonnummern (mycorp_NormalizePhone) */');
   });
 });
 

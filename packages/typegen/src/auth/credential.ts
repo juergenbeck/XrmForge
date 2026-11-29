@@ -170,7 +170,7 @@ function createStaticTokenCredential(config: TokenAuth): TokenCredential {
 /**
  * A TokenCredential that wraps a pre-acquired Bearer token.
  * Useful for integration with external token sources like:
- * - Markant TokenVault (Get-VaultToken -System 'dataverse_dev')
+ * - A local token vault script
  * - Azure Key Vault
  * - CI/CD pipeline secrets
  *

@@ -32,12 +32,12 @@ import { onLoad } from '../../src/forms/account-form.js';
 describe('Account onLoad', () => {
   it('locks the MPK field when set', () => {
     const mock = createFormMock<AccountMainForm>({
-      markant_ismpk: 1,         // compile error if the field or type is wrong
+      mycorp_ismpk: 1,         // compile error if the field or type is wrong
     } satisfies MockValues);
 
     onLoad(mock.asEventContext());
 
-    expect(mock.getControl('markant_ismpk').getDisabled()).toBe(true);
+    expect(mock.getControl('mycorp_ismpk').getDisabled()).toBe(true);
   });
 });
 ```

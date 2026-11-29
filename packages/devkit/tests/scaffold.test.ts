@@ -55,13 +55,13 @@ describe('scaffoldProject', () => {
 
     await scaffoldProject({
       targetDir: dir,
-      projectName: 'markant-webresources',
-      prefix: 'markant',
-      namespace: 'Markant',
+      projectName: 'mycorp-webresources',
+      prefix: 'mycorp',
+      namespace: 'Mycorp',
     });
 
     const pkg = JSON.parse(await fs.readFile(path.join(dir, 'package.json'), 'utf-8'));
-    expect(pkg.name).toBe('markant-webresources');
+    expect(pkg.name).toBe('mycorp-webresources');
   });
 
   it('should use prefix in xrmforge.config.json outDir', async () => {
@@ -148,7 +148,7 @@ describe('scaffoldProject', () => {
 
     // F-CONS-02: retrieveRecord<T = any> returns `any` by default, so an uncast response
     // is silently any and no other gate catches it (no-explicit-any, tsc, Check 3p all pass).
-    // The gate must ship the multi-line check that flags it (verified live against markant:
+    // The gate must ship the multi-line check that flags it (verified live against a real-world project:
     // 9 real Muster-2 finds, 0 false positives on the multi-line inline casts).
     const gate = await fs.readFile(path.join(dir, 'scripts/validate-form.mjs'), 'utf-8');
     expect(gate).toContain('checkUntypedRetrieveRecord');

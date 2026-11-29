@@ -39,13 +39,13 @@ describe('mergeWithCliOptions', () => {
   // ─── actionsFilter (string) ────────────────────────────────────────────────
 
   it('reads actionsFilter from config when the CLI does not set it', () => {
-    const merged = mergeWithCliOptions({ actionsFilter: 'lm_' }, {});
-    expect(merged['actionsFilter']).toBe('lm_');
+    const merged = mergeWithCliOptions({ actionsFilter: 'lab_' }, {});
+    expect(merged['actionsFilter']).toBe('lab_');
   });
 
   it('lets a CLI --actions-filter value take precedence over config', () => {
-    const merged = mergeWithCliOptions({ actionsFilter: 'lm_' }, { actionsFilter: 'markant_' });
-    expect(merged['actionsFilter']).toBe('markant_');
+    const merged = mergeWithCliOptions({ actionsFilter: 'lab_' }, { actionsFilter: 'mycorp_' });
+    expect(merged['actionsFilter']).toBe('mycorp_');
   });
 
   // ─── regression: existing fields still merge ───────────────────────────────

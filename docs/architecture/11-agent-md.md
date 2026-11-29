@@ -23,7 +23,7 @@ The AGENT.md is stored as `src/scaffold/templates/AGENT.md` in the devkit packag
 
 ### 11.4 KI Comparison Test Results
 
-Five AI models were tested converting legacy D365 JavaScript (account.js + lm_helper.js, 1,288 lines) to TypeScript with XrmForge:
+Five AI models were tested converting legacy D365 JavaScript (account.js + lab_helper.js, 1,288 lines) to TypeScript with XrmForge:
 
 | Rank | Model | Score | Tool | Strength |
 |------|-------|-------|------|----------|

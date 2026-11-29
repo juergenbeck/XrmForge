@@ -6,8 +6,8 @@
  * Usage:
  *   xrmforge init                         # Scaffold in current directory
  *   xrmforge init my-project              # Scaffold in ./my-project
- *   xrmforge init --prefix markant        # Use "markant" as publisher prefix
- *   xrmforge init --namespace Markant     # Use "Markant" as base namespace
+ *   xrmforge init --prefix mycorp        # Use "mycorp" as publisher prefix
+ *   xrmforge init --namespace Mycorp     # Use "Mycorp" as base namespace
  *   xrmforge init --skip-install          # Don't run npm install
  */
 

@@ -7,8 +7,8 @@ import { ApiRequestError } from '../src/errors.js';
 describe('DataverseHttpClient.sanitizeIdentifier', () => {
   it('should accept valid entity names', () => {
     expect(DataverseHttpClient.sanitizeIdentifier('contact')).toBe('contact');
-    expect(DataverseHttpClient.sanitizeIdentifier('markant_cdhcontactsource')).toBe(
-      'markant_cdhcontactsource',
+    expect(DataverseHttpClient.sanitizeIdentifier('mycorp_cdhcontactsource')).toBe(
+      'mycorp_cdhcontactsource',
     );
     expect(DataverseHttpClient.sanitizeIdentifier('Account')).toBe('Account');
     expect(DataverseHttpClient.sanitizeIdentifier('_private')).toBe('_private');
@@ -16,8 +16,8 @@ describe('DataverseHttpClient.sanitizeIdentifier', () => {
 
   it('should accept identifiers with numbers (not at start)', () => {
     expect(DataverseHttpClient.sanitizeIdentifier('field1')).toBe('field1');
-    expect(DataverseHttpClient.sanitizeIdentifier('markant_v2_contact')).toBe(
-      'markant_v2_contact',
+    expect(DataverseHttpClient.sanitizeIdentifier('mycorp_v2_contact')).toBe(
+      'mycorp_v2_contact',
     );
   });
 

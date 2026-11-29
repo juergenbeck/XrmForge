@@ -211,7 +211,7 @@ function checkPattern(label, files, regex, excludeFiles = [], excludePatterns = 
  *
  * Deliberately NOT checkPattern (which is per-line): the correct inline cast is
  * almost always multi-line, with `as Entity` on the CLOSING line, not on the
- * retrieveRecord line (markant: 24 of 28 calls). A per-line regex would false-flag
+ * retrieveRecord line (one real project: 24 of 28 calls). A per-line regex would false-flag
  * every multi-line cast. So we scan the whole expression from the declaration up
  * to its terminating `;` and accept any of three typed forms in that window:
  *   1. `) as Foo`            inline cast (incl. `)) as Foo`, `as unknown as Foo`)

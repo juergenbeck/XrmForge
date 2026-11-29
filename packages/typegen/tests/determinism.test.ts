@@ -33,7 +33,7 @@ const DUAL_LABEL: LabelConfig = { primaryLanguage: 1033, secondaryLanguage: 1031
 const CUSTOM_APIS: CustomApiTypeInfo[] = [
   {
     api: {
-      uniquename: 'lm_SetStatus',
+      uniquename: 'lab_SetStatus',
       bindingtype: 0,
       isfunction: false,
       boundentitylogicalname: null,
@@ -50,7 +50,7 @@ const CUSTOM_APIS: CustomApiTypeInfo[] = [
   },
   {
     api: {
-      uniquename: 'markant_winquote',
+      uniquename: 'mycorp_winquote',
       bindingtype: 1,
       isfunction: false,
       boundentitylogicalname: 'quote',
@@ -116,7 +116,7 @@ describe('determinism audit: double run is byte-identical', () => {
   });
 
   it('entity names enum generator', () => {
-    const names = ['contact', 'account', 'lm_leistung', 'quote'];
+    const names = ['contact', 'account', 'lab_leistung', 'quote'];
     expect(generateEntityNamesEnum(names)).toBe(generateEntityNamesEnum(names));
   });
 

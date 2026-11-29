@@ -333,7 +333,7 @@ export class MockControl {
    * Returns the mock content window for a WebResource or IFrame control.
    *
    * Defaults to an empty object, which does NOT carry the custom methods a
-   * WebResource page exports (e.g. `setClientApiContext`, `getlm_bestellungid`).
+   * WebResource page exports (e.g. `setClientApiContext`, `getlab_bestellungid`).
    * Inject a stub that has them via {@link setContentWindow} for WebResource tests
    * (F-LMA10-06).
    *

@@ -73,7 +73,7 @@ export type WebApiRecord = object & { length?: never };
  * parseLookup(result, AccountNav.Country);
  *
  * // Or with navigation property name directly:
- * parseLookup(result, 'markant_address1_countryid');
+ * parseLookup(result, 'mycorp_address1_countryid');
  * ```
  */
 export function parseLookup(
@@ -101,9 +101,9 @@ export function parseLookup(
  *
  * @example
  * ```typescript
- * const lookups = parseLookups(result, ['markant_address1_countryid', 'parentaccountid']);
+ * const lookups = parseLookups(result, ['mycorp_address1_countryid', 'parentaccountid']);
  * formContext.getAttribute(Fields.Country).setValue(
- *   lookups.markant_address1_countryid ? [lookups.markant_address1_countryid] : null
+ *   lookups.mycorp_address1_countryid ? [lookups.mycorp_address1_countryid] : null
  * );
  * ```
  */
@@ -156,11 +156,11 @@ export function parseFormattedValue(
  *
  * @example
  * // Web API response -> number[] for comparison:
- * const types = parseMultiSelect(account.markant_customertypemulticode);
+ * const types = parseMultiSelect(account.mycorp_customertypemulticode);
  * if (types.includes(CustomerType.Industry)) { ... }
  *
  * // Writing back to a form field (empty -> null clears it):
- * form.markant_customertypemulticode.setValue(parseMultiSelect(raw, true));
+ * form.mycorp_customertypemulticode.setValue(parseMultiSelect(raw, true));
  */
 export function parseMultiSelect(value: unknown): number[];
 export function parseMultiSelect(value: unknown, emptyAsNull: false): number[];
@@ -231,9 +231,9 @@ export function selectExpand(fields: string[], expand: string): string {
  * @example
  * ```typescript
  * const opp = await Xrm.WebApi.retrieveRecord(EntityNames.Opportunity, id,
- *   selectExpand([OpportunityFields.Name], `${OpportunityNav.MarkantRoleId}($select=markant_name)`));
- * const role = expanded<MarkantRole>(opp, OpportunityNav.MarkantRoleId);
- * role?.markant_name; // string | undefined (Partial)
+ *   selectExpand([OpportunityFields.Name], `${OpportunityNav.MycorpRoleId}($select=mycorp_name)`));
+ * const role = expanded<MycorpRole>(opp, OpportunityNav.MycorpRoleId);
+ * role?.mycorp_name; // string | undefined (Partial)
  * ```
  */
 export function expanded<T>(entity: WebApiRecord, nav: string): Partial<T> | null {

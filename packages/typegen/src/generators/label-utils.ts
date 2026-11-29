@@ -91,9 +91,9 @@ export function labelToEnumMember(labelText: string): string {
  *
  * @example
  * const used = new Set<string>();
- * buildAttributeMemberName('markant_AFeedback_IsRated', 'markant_afeedback_israted', used);
- * // "markant_AFeedback_IsRated"
- * buildAttributeMemberName('', 'markant_foo', used); // "MarkantFoo" (SchemaName fallback)
+ * buildAttributeMemberName('mycorp_AFeedback_IsRated', 'mycorp_afeedback_israted', used);
+ * // "mycorp_AFeedback_IsRated"
+ * buildAttributeMemberName('', 'mycorp_foo', used); // "MycorpFoo" (SchemaName fallback)
  */
 export function buildAttributeMemberName(
   schemaName: string | undefined,

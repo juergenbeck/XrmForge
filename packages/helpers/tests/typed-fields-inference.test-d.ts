@@ -12,7 +12,7 @@ declare const fc: Xrm.FormContext;
 
 const QuotedetailFieldKinds = {
   quantity: 'number',
-  lm_einheittext: 'string',
+  lab_einheittext: 'string',
   ispriceoverridden: 'boolean',
   producttypecode: 'optionset',
   productid: 'lookup',
@@ -23,7 +23,7 @@ const f = typedFields(fc, QuotedetailFieldKinds);
 
 // Each accessor is NULLABLE and typed by its kind (no cast):
 const _q: Xrm.Attributes.NumberAttribute | null = f.quantity;
-const _t: Xrm.Attributes.StringAttribute | null = f.lm_einheittext;
+const _t: Xrm.Attributes.StringAttribute | null = f.lab_einheittext;
 const _b: Xrm.Attributes.BooleanAttribute | null = f.ispriceoverridden;
 const _o: Xrm.Attributes.OptionSetAttribute | null = f.producttypecode;
 const _l: Xrm.Attributes.LookupAttribute | null = f.productid;

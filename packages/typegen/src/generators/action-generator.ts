@@ -7,14 +7,14 @@
  * Input: CustomApiTypeInfo[] (from fixture JSON or live Dataverse query)
  * Output: Grouped by entity (bound) or "global" (unbound)
  *
- * @example Generated output for markant_NormalizePhone (unbound action) in actions/global.ts:
+ * @example Generated output for mycorp_NormalizePhone (unbound action) in actions/global.ts:
  * ```typescript
  * import { createUnboundAction } from '@xrmforge/helpers';
  *
  * export type NormalizePhoneParams = { Input: string; AllowSuspicious?: boolean; };
  * export type NormalizePhoneResult = { Normalized: string; Status: number; Message: string; };
  * export const NormalizePhone =
- *   createUnboundAction<NormalizePhoneParams, NormalizePhoneResult>('markant_NormalizePhone', { ... });
+ *   createUnboundAction<NormalizePhoneParams, NormalizePhoneResult>('mycorp_NormalizePhone', { ... });
  * ```
  *
  * Each executor assignment is emitted with a leading pure-call annotation (an `@__PURE__`
@@ -42,11 +42,11 @@ export interface ActionGeneratorOptions {
 
 /**
  * Derive a clean PascalCase name from the Custom API uniquename.
- * Removes common prefixes like "markant_", "dev1_" etc.
+ * Removes common prefixes like "mycorp_", "dev1_" etc.
  *
  * Examples:
- * - "markant_NormalizePhone" -> "NormalizePhone"
- * - "markant_winquote" -> "WinQuote"
+ * - "mycorp_NormalizePhone" -> "NormalizePhone"
+ * - "mycorp_winquote" -> "WinQuote"
  * - "WhoAmI" -> "WhoAmI"
  */
 function deriveActionName(uniquename: string): string {

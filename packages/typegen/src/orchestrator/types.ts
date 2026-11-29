@@ -36,7 +36,7 @@ export interface GenerateConfig {
   /** Whether to generate Custom API Action/Function executors (default: false) */
   generateActions?: boolean;
 
-  /** Filter Custom APIs by uniquename prefix (e.g. "markant_"). Only APIs matching the prefix are generated. */
+  /** Filter Custom APIs by uniquename prefix (e.g. "mycorp_"). Only APIs matching the prefix are generated. */
   actionsFilter?: string;
 
   /**

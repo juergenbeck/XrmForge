@@ -50,7 +50,7 @@
   declaration expression (declaration to terminating `;`) and flags a response that is not typed
   via `) as Entity`, `retrieveRecord<Entity>`, or a PascalCase annotation. It is deliberately not
   the per-line checkPattern: the correct inline cast is usually multi-line with `as Entity` on the
-  closing line, which a per-line regex would false-flag. Verified live against markant (9 real
+  closing line, which a per-line regex would false-flag. Verified live against a real-world project (9 real
   finds, 0 false positives). cli re-pins devkit.
 
 ## 0.8.0
@@ -277,7 +277,7 @@
   the Legacy-to-XrmForge table got matching entries.
 - validate-form.mjs gains two pattern checks for this "green-but-broken" bug class that no tsc/eslint
   gate sees: a hand-built `_${...}_value` key, and `parseLookup(x, XxxFields.Y)`. Verified
-  false-positive-free against the markant + lmapp showcases.
+  false-positive-free against two real-world showcases.
 
 ## 0.7.18
 

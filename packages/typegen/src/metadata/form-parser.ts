@@ -17,7 +17,7 @@ import { createLogger } from '../logger.js';
 const log = createLogger('form-parser');
 
 // ─── Known Control ClassIds ─────────────────────────────────────────────────
-// Extracted from real FormXml across 25 Markant entities (2026-03-30)
+// Extracted from real FormXml across 25 entities of a production system (2026-03-30)
 
 /** Well-known classid GUIDs for special (non-data-bound) controls */
 const SPECIAL_CONTROL_CLASSIDS: Record<string, SpecialControlType> = {

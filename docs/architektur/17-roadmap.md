@@ -3,7 +3,7 @@
 ## 17.1 Nächste Schritte (Prioritätsreihenfolge)
 
 1. **parseLookup/select-Adoption** - AGENT.md-Beispiele verbessern, damit KI-Assistenten konsistent `/helpers`-Imports verwenden
-2. **LMApp-Showcase-Neugenerierung** - Mit aktuellen Releases (testing@0.2.0, devkit@0.4.0 mit verbesserter AGENT.md)
+2. **Neugenerierung des zweiten Showcase** - Mit aktuellen Releases (testing@0.2.0, devkit@0.4.0 mit verbesserter AGENT.md)
 3. **KI-Battle Runde 3** - Sonnet vs. Opus erneut testen nach Verbesserungen, um Fortschritt zu messen
 4. **Dokumentationswebsite** - xrmforge.dev oder xrmforge.io (OE-3)
 

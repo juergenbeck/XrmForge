@@ -57,7 +57,7 @@ const ENTITY_TYPE_MAP: Record<string, string> = {
   State: 'number',
   Status: 'number',
   // MultiSelectPicklist: Web API returns comma-separated string (e.g. "595300000,595300001")
-  // Verified live on markant-dev.crm4.dynamics.com 2026-03-29
+  // Verified live against a development environment 2026-03-29
   MultiSelectPicklist: 'string',
 
   // Date/Time (ISO 8601 strings in Web API)
@@ -325,7 +325,7 @@ export function toSafeIdentifier(logicalName: string): string {
  *
  * @example
  * toPascalCase('account') // 'Account'
- * toPascalCase('markant_cdhcontactsource') // 'MarkantCdhcontactsource'
+ * toPascalCase('mycorp_cdhcontactsource') // 'MycorpCdhcontactsource'
  */
 export function toPascalCase(logicalName: string): string {
   return logicalName

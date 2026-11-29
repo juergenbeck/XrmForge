@@ -23,7 +23,7 @@ Die AGENT.md ist als `src/scaffold/templates/AGENT.md` im devkit-Package gespeic
 
 ## 11.4 Ergebnisse des KI-Vergleichstests
 
-Fünf KI-Modelle wurden beim Konvertieren von Legacy-D365-JavaScript (account.js + lm_helper.js, 1.288 Zeilen) zu TypeScript mit XrmForge getestet:
+Fünf KI-Modelle wurden beim Konvertieren von Legacy-D365-JavaScript (account.js + lab_helper.js, 1.288 Zeilen) zu TypeScript mit XrmForge getestet:
 
 | Rang | Modell | Punkte | Werkzeug | Stärke |
 |------|--------|--------|----------|--------|

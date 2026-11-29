@@ -47,7 +47,7 @@ export const enum CustomApiBindingType {
 
 /** Custom API definition (from the customapi table) */
 export interface CustomApiMetadata {
-  /** Unique message name (e.g. "markant_NormalizePhone") */
+  /** Unique message name (e.g. "mycorp_NormalizePhone") */
   uniquename: string;
   /** 0=Global, 1=Entity, 2=EntityCollection */
   bindingtype: CustomApiBindingType;

@@ -74,7 +74,7 @@ describe('createBoundAction', () => {
     const resp = mockResponse(true, 204);
     mockExecute.mockResolvedValue(resp);
 
-    const action = createBoundAction('markant_winquote', 'quote');
+    const action = createBoundAction('mycorp_winquote', 'quote');
     const result = await action.execute('{abc-123}');
     // F-MAR7-01: a void action returns void, never the raw Response (no .ok/.json trap)
     expectTypeOf(result).toBeVoid();
@@ -85,7 +85,7 @@ describe('createBoundAction', () => {
     const resp = mockResponse(true, 200, { IsValid: true });
     mockExecute.mockResolvedValue(resp);
 
-    const action = createBoundAction<{ IsValid: boolean }>('markant_validate', 'quote');
+    const action = createBoundAction<{ IsValid: boolean }>('mycorp_validate', 'quote');
     const result = await action.execute('id1');
     expect(result.IsValid).toBe(true);
   });
@@ -152,7 +152,7 @@ describe('createBoundAction', () => {
       IncludeProducts: { typeName: 'Edm.Boolean', structuralProperty: 1 },
     };
     const action = createBoundAction<{ IncludeProducts: boolean }, { ClonedId: string }>(
-      'markant_clone', 'quote', paramMeta,
+      'mycorp_clone', 'quote', paramMeta,
     );
     const result = await action.execute('id1', { IncludeProducts: true });
     expect(result.ClonedId).toBe('guid-123');
@@ -166,7 +166,7 @@ describe('createUnboundAction', () => {
     const resp = mockResponse(true, 204);
     mockExecute.mockResolvedValue(resp);
 
-    const action = createUnboundAction('markant_globalaction');
+    const action = createUnboundAction('mycorp_globalaction');
     const result = await action.execute();
     // F-MAR7-01: a void action returns void, never the raw Response (no .ok/.json trap)
     expectTypeOf(result).toBeVoid();
@@ -181,7 +181,7 @@ describe('createUnboundAction', () => {
       Input: { typeName: 'Edm.String', structuralProperty: 1 },
     };
     const action = createUnboundAction<{ Input: string }, { IsValid: boolean }>(
-      'markant_validate', paramMeta,
+      'mycorp_validate', paramMeta,
     );
     const result = await action.execute({ Input: 'test' });
     expect(result.IsValid).toBe(true);
@@ -191,12 +191,12 @@ describe('createUnboundAction', () => {
     const resp = mockResponse(false, 400, 'Bad Request');
     mockExecute.mockResolvedValue(resp);
 
-    const action = createUnboundAction('markant_fail');
+    const action = createUnboundAction('mycorp_fail');
     await expect(action.execute()).rejects.toThrow();
   });
 
   it('should build unbound request metadata', () => {
-    const action = createUnboundAction('markant_test');
+    const action = createUnboundAction('mycorp_test');
     const request = action.request();
     const metadata = (request.getMetadata as () => Record<string, unknown>)();
     expect(metadata.boundParameter).toBeNull();

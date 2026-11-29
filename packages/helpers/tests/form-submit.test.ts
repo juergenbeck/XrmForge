@@ -20,10 +20,10 @@ describe('setUnsafeAndSubmit', () => {
     const attr = { setValue, setSubmitMode } as unknown as Xrm.Attributes.Attribute;
     const $unsafe = vi.fn().mockReturnValue(attr);
 
-    const result = setUnsafeAndSubmit({ $unsafe }, 'lm_offformfield', 42);
+    const result = setUnsafeAndSubmit({ $unsafe }, 'lab_offformfield', 42);
 
     expect(result).toBe(true);
-    expect($unsafe).toHaveBeenCalledWith('lm_offformfield');
+    expect($unsafe).toHaveBeenCalledWith('lab_offformfield');
     expect(setValue).toHaveBeenCalledWith(42);
     expect(setSubmitMode).toHaveBeenCalledWith('always');
   });

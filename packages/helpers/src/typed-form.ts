@@ -336,7 +336,7 @@ export type TypedFields<M extends KindMap> = {
  * const f = typedFields(ctx.getFormContext(), QuotedetailFieldKinds);
  * f.quantity?.getValue();                 // number | null
  * f.quantity?.setValue(5);                 // auto-submits (setSubmitMode 'always')
- * f.controls.lm_einheittext?.setDisabled(true);
+ * f.controls.lab_einheittext?.setDisabled(true);
  *
  * // Bespoke cross-entity group (hand-written map of named constants):
  * const a = typedFields(fc, {

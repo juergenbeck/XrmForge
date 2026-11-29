@@ -115,7 +115,7 @@ export function generateEntityFieldsEnum(
  * ```typescript
  * // Generated:
  * const enum AccountNavigationProperties {
- *   Markant_Address1_CountryId = 'markant_address1_countryid',
+ *   Mycorp_Address1_CountryId = 'mycorp_address1_countryid',
  *   PrimaryContactId = 'primarycontactid',
  * }
  *
@@ -231,7 +231,7 @@ export function generateEntityExpands(
 
   // Polymorphic lookups only (Targets.length > 1), in deterministic order. Uses the
   // attributes list for SchemaName/DisplayName/read-filter, joined to Targets by name.
-  // Owner lookups are EXCLUDED: verified live on markant-dev, `ownerid` has no
+  // Owner lookups are EXCLUDED: verified live on a development environment, `ownerid` has no
   // `ownerid_<target>` navigation properties - it expands via the separate `owninguser`/
   // `owningteam`/`owningbusinessunit` lookup fields (own ReferencingAttribute), which the
   // blank XxxNavigationProperties enum already covers as single-target lookups. Including

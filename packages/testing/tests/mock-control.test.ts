@@ -164,7 +164,7 @@ describe('MockControl', () => {
   });
 
   it('manages OptionSet options (add/remove/clear/get)', () => {
-    const ctrl = new MockControl('lm_status');
+    const ctrl = new MockControl('lab_status');
     ctrl.addOption({ text: 'Open', value: 1 });
     ctrl.addOption({ text: 'Closed', value: 2 });
     ctrl.addOption({ text: 'Top', value: 0 }, 0);

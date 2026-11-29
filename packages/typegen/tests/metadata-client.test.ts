@@ -177,11 +177,11 @@ describe('MetadataClient.getMultiSelectPicklistAttributes', () => {
       body: {
         value: [
           {
-            LogicalName: 'markant_contenttobelinkedmulticode',
-            SchemaName: 'markant_ContentToBeLinkedMultiCode',
+            LogicalName: 'mycorp_contenttobelinkedmulticode',
+            SchemaName: 'mycorp_ContentToBeLinkedMultiCode',
             MetadataId: 'ms-1',
             OptionSet: {
-              Name: 'markant_contenttobelinkedmulticode',
+              Name: 'mycorp_contenttobelinkedmulticode',
               IsGlobal: false,
               Options: [
                 { Value: 595300000, Label: { UserLocalizedLabel: { Label: 'A', LanguageCode: 1033 } } },
@@ -195,10 +195,10 @@ describe('MetadataClient.getMultiSelectPicklistAttributes', () => {
     });
 
     const client = createClient();
-    const multiSelects = await client.getMultiSelectPicklistAttributes('markant_projectgroup');
+    const multiSelects = await client.getMultiSelectPicklistAttributes('mycorp_projectgroup');
 
     expect(multiSelects).toHaveLength(1);
-    expect(multiSelects[0]!.LogicalName).toBe('markant_contenttobelinkedmulticode');
+    expect(multiSelects[0]!.LogicalName).toBe('mycorp_contenttobelinkedmulticode');
     expect(multiSelects[0]!.OptionSet!.Options).toHaveLength(2);
   });
 });
@@ -208,14 +208,14 @@ describe('MetadataClient.getEntityWithAttributes - multi-select normalization (F
     mockFetchSequence({
       status: 200,
       body: {
-        LogicalName: 'markant_projectgroup', SchemaName: 'markant_ProjectGroup', EntitySetName: 'markant_projectgroups',
+        LogicalName: 'mycorp_projectgroup', SchemaName: 'mycorp_ProjectGroup', EntitySetName: 'mycorp_projectgroups',
         DisplayName: { UserLocalizedLabel: { Label: 'Project Group', LanguageCode: 1033 }, LocalizedLabels: [] },
-        PrimaryIdAttribute: 'markant_projectgroupid', PrimaryNameAttribute: 'markant_name', MetadataId: 'e-1',
+        PrimaryIdAttribute: 'mycorp_projectgroupid', PrimaryNameAttribute: 'mycorp_name', MetadataId: 'e-1',
         Attributes: [
-          { LogicalName: 'markant_name', SchemaName: 'markant_Name', AttributeType: 'String', MetadataId: 'a-1' },
+          { LogicalName: 'mycorp_name', SchemaName: 'mycorp_Name', AttributeType: 'String', MetadataId: 'a-1' },
           {
             '@odata.type': '#Microsoft.Dynamics.CRM.MultiSelectPicklistAttributeMetadata',
-            LogicalName: 'markant_contenttobelinkedmulticode', SchemaName: 'markant_ContentToBeLinkedMultiCode',
+            LogicalName: 'mycorp_contenttobelinkedmulticode', SchemaName: 'mycorp_ContentToBeLinkedMultiCode',
             AttributeType: 'Virtual', MetadataId: 'a-2',
           },
         ],
@@ -223,12 +223,12 @@ describe('MetadataClient.getEntityWithAttributes - multi-select normalization (F
     });
 
     const client = createClient();
-    const entity = await client.getEntityWithAttributes('markant_projectgroup');
+    const entity = await client.getEntityWithAttributes('mycorp_projectgroup');
 
-    const multi = entity.Attributes!.find((a) => a.LogicalName === 'markant_contenttobelinkedmulticode');
+    const multi = entity.Attributes!.find((a) => a.LogicalName === 'mycorp_contenttobelinkedmulticode');
     expect(multi!.AttributeType).toBe('MultiSelectPicklist'); // normalized from 'Virtual'
     // unrelated attributes are untouched
-    expect(entity.Attributes!.find((a) => a.LogicalName === 'markant_name')!.AttributeType).toBe('String');
+    expect(entity.Attributes!.find((a) => a.LogicalName === 'mycorp_name')!.AttributeType).toBe('String');
   });
 
   it('should NOT rewrite a Virtual attribute without the multi-select @odata.type', async () => {
@@ -238,24 +238,24 @@ describe('MetadataClient.getEntityWithAttributes - multi-select normalization (F
     mockFetchSequence({
       status: 200,
       body: {
-        LogicalName: 'markant_projectgroup', SchemaName: 'markant_ProjectGroup', EntitySetName: 'markant_projectgroups',
+        LogicalName: 'mycorp_projectgroup', SchemaName: 'mycorp_ProjectGroup', EntitySetName: 'mycorp_projectgroups',
         DisplayName: { UserLocalizedLabel: { Label: 'Project Group', LanguageCode: 1033 }, LocalizedLabels: [] },
-        PrimaryIdAttribute: 'markant_projectgroupid', PrimaryNameAttribute: 'markant_name', MetadataId: 'e-1',
+        PrimaryIdAttribute: 'mycorp_projectgroupid', PrimaryNameAttribute: 'mycorp_name', MetadataId: 'e-1',
         Attributes: [
-          { LogicalName: 'markant_image', SchemaName: 'markant_Image', AttributeType: 'Virtual', MetadataId: 'a-1' },
+          { LogicalName: 'mycorp_image', SchemaName: 'mycorp_Image', AttributeType: 'Virtual', MetadataId: 'a-1' },
           {
             '@odata.type': '#Microsoft.Dynamics.CRM.ImageAttributeMetadata',
-            LogicalName: 'markant_photo', SchemaName: 'markant_Photo', AttributeType: 'Virtual', MetadataId: 'a-2',
+            LogicalName: 'mycorp_photo', SchemaName: 'mycorp_Photo', AttributeType: 'Virtual', MetadataId: 'a-2',
           },
         ],
       },
     });
 
     const client = createClient();
-    const entity = await client.getEntityWithAttributes('markant_projectgroup');
+    const entity = await client.getEntityWithAttributes('mycorp_projectgroup');
 
-    expect(entity.Attributes!.find((a) => a.LogicalName === 'markant_image')!.AttributeType).toBe('Virtual');
-    expect(entity.Attributes!.find((a) => a.LogicalName === 'markant_photo')!.AttributeType).toBe('Virtual');
+    expect(entity.Attributes!.find((a) => a.LogicalName === 'mycorp_image')!.AttributeType).toBe('Virtual');
+    expect(entity.Attributes!.find((a) => a.LogicalName === 'mycorp_photo')!.AttributeType).toBe('Virtual');
   });
 });
 
@@ -556,7 +556,7 @@ describe('MetadataClient.listGlobalOptionSets', () => {
       body: {
         value: [
           { Name: 'incident_caseorigincode', OptionSetType: 'Picklist', IsGlobal: true, MetadataId: 'g-1' },
-          { Name: 'markant_sourcesystemlist', OptionSetType: 'Picklist', IsGlobal: true, MetadataId: 'g-2' },
+          { Name: 'mycorp_sourcesystemlist', OptionSetType: 'Picklist', IsGlobal: true, MetadataId: 'g-2' },
         ],
       },
     });
@@ -608,8 +608,8 @@ describe('MetadataClient.getEntityTypeInfo', () => {
       // Call 3: getMultiSelectPicklistAttributes
       .mockResolvedValueOnce({
         ok: true, status: 200, headers: new Headers(),
-        json: () => Promise.resolve({ value: [{ LogicalName: 'markant_multicode', SchemaName: 'markant_MultiCode', MetadataId: 'ms-1', OptionSet: { Name: 'markant_multicode', Options: [] } }] }),
-        text: () => Promise.resolve(JSON.stringify({ value: [{ LogicalName: 'markant_multicode', SchemaName: 'markant_MultiCode', MetadataId: 'ms-1', OptionSet: { Name: 'markant_multicode', Options: [] } }] })),
+        json: () => Promise.resolve({ value: [{ LogicalName: 'mycorp_multicode', SchemaName: 'mycorp_MultiCode', MetadataId: 'ms-1', OptionSet: { Name: 'mycorp_multicode', Options: [] } }] }),
+        text: () => Promise.resolve(JSON.stringify({ value: [{ LogicalName: 'mycorp_multicode', SchemaName: 'mycorp_MultiCode', MetadataId: 'ms-1', OptionSet: { Name: 'mycorp_multicode', Options: [] } }] })),
       })
       // Call 4: getLookupAttributes
       .mockResolvedValueOnce({
@@ -685,12 +685,12 @@ describe('MetadataClient.getCustomApis', () => {
         ok: true, status: 200, headers: new Headers(),
         json: () => Promise.resolve({
           value: [
-            { customapiid: 'api-1', uniquename: 'markant_test', bindingtype: 0, isfunction: false, boundentitylogicalname: null, displayname: 'Test', description: '' },
+            { customapiid: 'api-1', uniquename: 'mycorp_test', bindingtype: 0, isfunction: false, boundentitylogicalname: null, displayname: 'Test', description: '' },
           ],
         }),
         text: () => Promise.resolve(JSON.stringify({
           value: [
-            { customapiid: 'api-1', uniquename: 'markant_test', bindingtype: 0, isfunction: false, boundentitylogicalname: null, displayname: 'Test', description: '' },
+            { customapiid: 'api-1', uniquename: 'mycorp_test', bindingtype: 0, isfunction: false, boundentitylogicalname: null, displayname: 'Test', description: '' },
           ],
         })),
       })
@@ -728,7 +728,7 @@ describe('MetadataClient.getCustomApis', () => {
     const apis = await client.getCustomApis();
 
     expect(apis).toHaveLength(1);
-    expect(apis[0]!.api.uniquename).toBe('markant_test');
+    expect(apis[0]!.api.uniquename).toBe('mycorp_test');
     expect(apis[0]!.requestParameters).toHaveLength(1);
     expect(apis[0]!.requestParameters[0]!.uniquename).toBe('Input');
     expect(apis[0]!.responseProperties).toHaveLength(1);
@@ -742,14 +742,14 @@ describe('MetadataClient.getCustomApis', () => {
         ok: true, status: 200, headers: new Headers(),
         json: () => Promise.resolve({
           value: [
-            { customapiid: 'api-z', uniquename: 'lm_Zeta', bindingtype: 0, isfunction: false, boundentitylogicalname: null, displayname: 'Zeta', description: '' },
-            { customapiid: 'api-a', uniquename: 'lm_Alpha', bindingtype: 0, isfunction: false, boundentitylogicalname: null, displayname: 'Alpha', description: '' },
+            { customapiid: 'api-z', uniquename: 'lab_Zeta', bindingtype: 0, isfunction: false, boundentitylogicalname: null, displayname: 'Zeta', description: '' },
+            { customapiid: 'api-a', uniquename: 'lab_Alpha', bindingtype: 0, isfunction: false, boundentitylogicalname: null, displayname: 'Alpha', description: '' },
           ],
         }),
         text: () => Promise.resolve(JSON.stringify({
           value: [
-            { customapiid: 'api-z', uniquename: 'lm_Zeta', bindingtype: 0, isfunction: false, boundentitylogicalname: null, displayname: 'Zeta', description: '' },
-            { customapiid: 'api-a', uniquename: 'lm_Alpha', bindingtype: 0, isfunction: false, boundentitylogicalname: null, displayname: 'Alpha', description: '' },
+            { customapiid: 'api-z', uniquename: 'lab_Zeta', bindingtype: 0, isfunction: false, boundentitylogicalname: null, displayname: 'Zeta', description: '' },
+            { customapiid: 'api-a', uniquename: 'lab_Alpha', bindingtype: 0, isfunction: false, boundentitylogicalname: null, displayname: 'Alpha', description: '' },
           ],
         })),
       })
@@ -793,7 +793,7 @@ describe('MetadataClient.getCustomApis', () => {
     const apis = await client.getCustomApis();
 
     // APIs sorted by uniquename
-    expect(apis.map((a) => a.api.uniquename)).toEqual(['lm_Alpha', 'lm_Zeta']);
+    expect(apis.map((a) => a.api.uniquename)).toEqual(['lab_Alpha', 'lab_Zeta']);
     // Request parameters sorted by uniquename (not server/createdon order)
     expect(apis[0]!.requestParameters.map((p) => p.uniquename)).toEqual(['EntityName', 'StateCode', 'StatusCode']);
     // Response properties sorted by uniquename

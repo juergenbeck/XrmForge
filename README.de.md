@@ -1012,14 +1012,14 @@ import type { AccountMainForm as AccountForm, AccountMainFormMockValues as MockV
 describe('Account onLoad', () => {
   it('sollte MPK-Feld sperren wenn Wert gesetzt', () => {
     const mock = createFormMock<AccountForm>({
-      markant_ismpk: 1,  // Compile-Fehler bei falschem Typ
+      mycorp_ismpk: 1,  // Compile-Fehler bei falschem Typ
     } satisfies MockValues);
 
-    if (mock.getValue('markant_ismpk') === 0 || mock.getValue('markant_ismpk') === 1) {
-      mock.getControl('markant_ismpk').setDisabled(true);
+    if (mock.getValue('mycorp_ismpk') === 0 || mock.getValue('mycorp_ismpk') === 1) {
+      mock.getControl('mycorp_ismpk').setDisabled(true);
     }
 
-    expect(mock.getControl('markant_ismpk').getDisabled()).toBe(true);
+    expect(mock.getControl('mycorp_ismpk').getDisabled()).toBe(true);
   });
 
   it('sollte EventContext für onLoad-Handler bereitstellen', () => {

@@ -14,7 +14,7 @@
  * ```typescript
  * // Generated code (in generated/actions/quote.ts):
  * import { createBoundAction } from '@xrmforge/helpers';
- * export const WinQuote = createBoundAction('markant_winquote', 'quote');
+ * export const WinQuote = createBoundAction('mycorp_winquote', 'quote');
  *
  * // Developer code (in quote-form.ts): void action throws on failure, so just await it
  * import { WinQuote } from '../generated/actions/quote';
@@ -183,7 +183,7 @@ function buildUnboundRequest(
 /**
  * Create an executor for a bound action (entity-bound) without parameters or typed response.
  *
- * @param operationName - Custom API unique name (e.g. "markant_winquote")
+ * @param operationName - Custom API unique name (e.g. "mycorp_winquote")
  * @param entityLogicalName - Entity logical name (e.g. "quote")
  */
 export function createBoundAction(

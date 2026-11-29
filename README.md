@@ -316,7 +316,7 @@ npx xrmforge generate [options]
 | `--no-forms` | Skip form interface generation | Forms enabled |
 | `--no-optionsets` | Skip OptionSet enum generation | OptionSets enabled |
 | `--actions` | Generate typed Custom API Action/Function executors | Off |
-| `--actions-filter <prefix>` | Filter Custom APIs by unique name prefix (e.g. `markant_`) | -- |
+| `--actions-filter <prefix>` | Filter Custom APIs by unique name prefix (e.g. `mycorp_`) | -- |
 | `--cache` | Enable metadata caching for incremental generation (10x faster) | Off |
 | `--no-cache` | Force full metadata refresh (ignore cache) | -- |
 | `--cache-dir <dir>` | Directory for metadata cache files | `.xrmforge/cache` |
@@ -1013,15 +1013,15 @@ import type { AccountMainForm as AccountForm, AccountMainFormMockValues as MockV
 describe('Account onLoad', () => {
   it('should lock MPK field when value is set', () => {
     const mock = createFormMock<AccountForm>({
-      markant_ismpk: 1,  // compile error if wrong type
+      mycorp_ismpk: 1,  // compile error if wrong type
     } satisfies MockValues);
 
     // Simulate business logic
-    if (mock.getValue('markant_ismpk') === 0 || mock.getValue('markant_ismpk') === 1) {
-      mock.getControl('markant_ismpk').setDisabled(true);
+    if (mock.getValue('mycorp_ismpk') === 0 || mock.getValue('mycorp_ismpk') === 1) {
+      mock.getControl('mycorp_ismpk').setDisabled(true);
     }
 
-    expect(mock.getControl('markant_ismpk').getDisabled()).toBe(true);
+    expect(mock.getControl('mycorp_ismpk').getDisabled()).toBe(true);
   });
 
   it('should provide EventContext for onLoad handler', () => {

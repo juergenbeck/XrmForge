@@ -136,27 +136,27 @@ describe('generateFormInterface', () => {
   });
 
   it('Fields enum: multi-part SchemaName is used verbatim as member', () => {
-    const form = createForm('Account', ['markant_afeedback_israted']);
+    const form = createForm('Account', ['mycorp_afeedback_israted']);
     const attrMap = new Map<string, AttributeMetadata>([
-      ['markant_afeedback_israted', { ...createAttr('markant_afeedback_israted', 'Boolean'), SchemaName: 'markant_AFeedback_IsRated' }],
+      ['mycorp_afeedback_israted', { ...createAttr('mycorp_afeedback_israted', 'Boolean'), SchemaName: 'mycorp_AFeedback_IsRated' }],
     ]);
 
     const result = generateFormInterface(form, 'account', attrMap);
 
-    expect(result).toContain("markant_AFeedback_IsRated = 'markant_afeedback_israted',");
+    expect(result).toContain("mycorp_AFeedback_IsRated = 'mycorp_afeedback_israted',");
   });
 
   it('Fields enum: empty SchemaName falls back to the PascalCased field name', () => {
     // Defensive: real metadata always provides SchemaName; an empty one must still
     // yield a valid, guessable member (same fallback as the entity-level enum).
-    const form = createForm('Account', ['markant_foo']);
+    const form = createForm('Account', ['mycorp_foo']);
     const attrMap = new Map<string, AttributeMetadata>([
-      ['markant_foo', { ...createAttr('markant_foo', 'String'), SchemaName: '' }],
+      ['mycorp_foo', { ...createAttr('mycorp_foo', 'String'), SchemaName: '' }],
     ]);
 
     const result = generateFormInterface(form, 'account', attrMap);
 
-    expect(result).toContain("MarkantFoo = 'markant_foo',");
+    expect(result).toContain("MycorpFoo = 'mycorp_foo',");
   });
 
   it('Fields enum: defensive guard disambiguates colliding SchemaNames via field name', () => {

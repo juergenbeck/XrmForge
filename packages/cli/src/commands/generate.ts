@@ -136,7 +136,7 @@ export function registerGenerateCommand(program: Command): void {
     // so a value from xrmforge.config.json can take effect (mergeWithCliOptions).
     // The orchestrator defaults generateActions to false, so CLI-only behavior is unchanged.
     .option('--actions', 'Generate Custom API Action/Function executors')
-    .option('--actions-filter <prefix>', 'Only generate Custom APIs whose uniquename starts with this prefix (e.g. "markant_")')
+    .option('--actions-filter <prefix>', 'Only generate Custom APIs whose uniquename starts with this prefix (e.g. "mycorp_")')
     // No Commander default for --field-kinds: stays undefined so xrmforge.config.json can take effect.
     // The orchestrator defaults generateFieldKinds to false (opt-in, OE-18).
     .option('--field-kinds', 'Generate per-entity XxxFieldKinds constants for typedFields (opt-in; only needed for single-entity-multi-form scripts)')

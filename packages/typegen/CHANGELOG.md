@@ -54,7 +54,7 @@
   `activitytypecode` on `activitypointer`) IS `$select` / FormattedValue-readable and was being lost. The filter
   now keys on `AttributeOf`: companion (`AttributeOf` set) excluded, standalone (`AttributeOf` null) kept.
   `AttributeOf` is added to `ATTRIBUTE_SELECT` and the `AttributeMetadata` type. Additive: affected entities gain
-  the previously-missing field; no existing field changes. Verified live against markant-dev (`activitytypecode`
+  the previously-missing field; no existing field changes. Verified live against a development environment (`activitytypecode`
   AttributeOf null; `owneridtype` / `regardingobjecttypecode` AttributeOf set).
 - **Metadata cache version `3` -> `4`.** `AttributeMetadata` now carries `AttributeOf`; a pre-0.16.0 cache lacks
   it, so every EntityName attribute would read as standalone and companions would leak into the interface. The
@@ -71,7 +71,7 @@
   `generateEntityExpands()` (only polymorphic lookups, `Targets.length > 1`, Owner excluded; unresolvable targets
   are warned and skipped). Metadata cache version `2` -> `3` (an old cache would emit no Expands enum for
   unchanged entities). Removes the last raw string in consumer code (Golden Rule 19). Verified live against
-  markant-dev (`customerid` -> `customerid_account` / `customerid_contact`).
+  a development environment (`customerid` -> `customerid_account` / `customerid_contact`).
 
 ## 0.14.2
 
@@ -125,7 +125,7 @@
   `createUnboundAction`/`createBoundAction`/`createUnboundFunction`/`createBoundFunction` call. esbuild
   treats a top-level `const = call()` as potentially side-effecting unless annotated, so importing a single
   action from a large `actions/global.ts` previously pulled every executor into the bundle (Runde 9
-  F-LMA9-01: lmapp form bundles were 200-244 kB). The factory calls only build a closure object with no
+  F-LMA9-01: real-world form bundles were 200-244 kB). The factory calls only build a closure object with no
   construction-time side effect, so the annotation is safe; consumer bundles now tree-shake unused
   executors (verified: invoice 228 kB -> 28 kB, email 203 kB -> 3.6 kB). Regenerate to pick this up.
 

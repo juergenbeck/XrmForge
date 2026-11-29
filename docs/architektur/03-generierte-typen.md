@@ -153,7 +153,7 @@ export interface NormalizePhoneParams { Input: string; AllowSuspicious?: boolean
 export interface NormalizePhoneResult { Normalized: string; Status: number; }
 
 export const NormalizePhone = createUnboundAction<NormalizePhoneParams, NormalizePhoneResult>(
-  'markant_NormalizePhone',
+  'mycorp_NormalizePhone',
   { Input: { typeName: 'String', structuralProperty: 1 } }
 );
 // Verwendung: const result = await NormalizePhone.execute({ Input: '123' });

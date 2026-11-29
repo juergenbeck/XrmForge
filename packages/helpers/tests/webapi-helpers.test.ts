@@ -143,18 +143,18 @@ describe('parseLookup', () => {
     expect(result!.entityType).toBe('');
   });
 
-  it('should work with custom entity lookups (markant_ prefix)', () => {
+  it('should work with custom entity lookups (mycorp_ prefix)', () => {
     const response: Record<string, unknown> = {
-      '_markant_address1_countryid_value': 'country-guid-123',
-      '_markant_address1_countryid_value@OData.Community.Display.V1.FormattedValue': 'Deutschland',
-      '_markant_address1_countryid_value@Microsoft.Dynamics.CRM.lookuplogicalname': 'markant_country',
+      '_mycorp_address1_countryid_value': 'country-guid-123',
+      '_mycorp_address1_countryid_value@OData.Community.Display.V1.FormattedValue': 'Deutschland',
+      '_mycorp_address1_countryid_value@Microsoft.Dynamics.CRM.lookuplogicalname': 'mycorp_country',
     };
 
-    const result = parseLookup(response, 'markant_address1_countryid');
+    const result = parseLookup(response, 'mycorp_address1_countryid');
 
     expect(result!.id).toBe('country-guid-123');
     expect(result!.name).toBe('Deutschland');
-    expect(result!.entityType).toBe('markant_country');
+    expect(result!.entityType).toBe('mycorp_country');
   });
 });
 

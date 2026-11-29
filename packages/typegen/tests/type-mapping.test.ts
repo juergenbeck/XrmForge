@@ -248,7 +248,7 @@ describe('toSafeIdentifier', () => {
   it('should return valid identifiers unchanged', () => {
     expect(toSafeIdentifier('name')).toBe('name');
     expect(toSafeIdentifier('accountid')).toBe('accountid');
-    expect(toSafeIdentifier('markant_cdhcontactsource')).toBe('markant_cdhcontactsource');
+    expect(toSafeIdentifier('mycorp_cdhcontactsource')).toBe('mycorp_cdhcontactsource');
     expect(toSafeIdentifier('$field')).toBe('$field');
   });
 
@@ -272,7 +272,7 @@ describe('toPascalCase', () => {
   });
 
   it('should capitalize each segment after underscore', () => {
-    expect(toPascalCase('markant_cdhcontactsource')).toBe('MarkantCdhcontactsource');
+    expect(toPascalCase('mycorp_cdhcontactsource')).toBe('MycorpCdhcontactsource');
   });
 
   it('should handle single character segments', () => {

@@ -1,6 +1,6 @@
 /**
  * Test fixture loader.
- * Loads the real Account entity metadata fixture extracted from markant-dev.crm4.dynamics.com.
+ * Loads the real Account entity metadata fixture extracted from a development environment.
  * Used by integration and E2E tests.
  */
 

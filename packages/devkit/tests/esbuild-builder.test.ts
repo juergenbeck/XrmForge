@@ -62,14 +62,14 @@ describe('esbuild-builder build()', () => {
     });
 
     const config: BuildConfig = {
-      entries: { my_form: { input: './src/form.ts', namespace: 'Markant.Forms.Account' } },
+      entries: { my_form: { input: './src/form.ts', namespace: 'Mycorp.Forms.Account' } },
     };
 
     const result = await build(config, cwd);
     expect(result.errors).toHaveLength(0);
 
     const content = await fs.readFile(path.join(cwd, 'dist', 'my_form.js'), 'utf-8');
-    expect(content).toContain('Markant');
+    expect(content).toContain('Mycorp');
     // IIFE should expose the exports
     expect(content).toContain('onLoad');
     expect(content).toContain('onSave');

@@ -109,7 +109,7 @@ describe('MockAttribute', () => {
   });
 
   it('getText should default to empty and be seedable via setText', () => {
-    const attr = new MockAttribute('markant_targetgroupcode', 1);
+    const attr = new MockAttribute('mycorp_targetgroupcode', 1);
     expect(attr.getText()).toBe('');
     attr.setText('B2B');
     expect(attr.getText()).toBe('B2B');
@@ -194,7 +194,7 @@ describe('MockAttribute', () => {
   });
 
   it('getOptions defaults to [] and reflects seeded options (setOptions)', () => {
-    const attr = new MockAttribute('lm_status');
+    const attr = new MockAttribute('lab_status');
     expect(attr.getOptions()).toEqual([]);
 
     attr.setOptions([
