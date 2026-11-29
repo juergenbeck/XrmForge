@@ -2,7 +2,7 @@
 # GENERATED FILE. DO NOT EDIT.
 # Source: werkzeuge/hook-sync/templates/python/check-turn-ende.py
 # Template-Version: codex-autarkie-v1
-# Source-SHA256: 84c477c778da18a710ccc4c1f8bbca2d471f74a52e94fc42f7ccd9a19b6c994e
+# Source-SHA256: 8a919d3295f0ecb5052b766aa3f3748d1c60f9889773f65e349b8539e5d3160b
 """Stop-Hook: hält den Turn fest, solange die Antwort einen grünen Schritt benennt.
 
 Entscheid: ADR-2026-09-03-113147 (Das Anhalten des Turns wird geregelt, nicht die Form
@@ -346,6 +346,23 @@ def step_sentences(text):
     return re.split(r"(?<=[.!?])\s+|\n+", text)
 
 
+# --- Frage nach einer zerstörenden Handlung: kein grüner Schritt ---------------------
+# Wirkt in `rot_im_ende` nur in Fragesätzen und in `lesende_systempruefung`.
+# ADR-2026-11-29-234542. Bis dahin wertete der Riegel „Ich habe die Tabelle geprüft.
+# Soll ich die Datensätze jetzt löschen?" als grünen Schritt und forderte zum Ausführen
+# auf; ROT kannte keine zerstörenden Verben. Nur Infinitiv und erste Person Präsens,
+# keine Partizipien: „gelöscht", „entfernt" berichten Erledigtes, danach soll der Riegel
+# weiter greifen. „leeren" nur satzendständig, sonst trifft das Adjektiv („den leeren
+# Ordner"). Ob eine Löschung rückholbar ist, sieht der Hook nicht; im Zweifel enden.
+DESTRUKTIV = re.compile(
+    r"\b(?:lösch|überschreib|entfern|stopp|herunterfahr)(?:e|en)\b"
+    r"|\bherunterzufahren\b|\blöschung\b"
+    r"|\b(?:aus|ent)?leer(?:e|en)\b(?=\s*(?:[?.!,;:)]|$))"
+    r"|\b(?:delete|truncate|purge|wipe|drop)\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
 def lesende_systempruefung(satz):
     """Begrenzte Neubewertung, keine Erlaubnis: PROD kann Datenherkunft sein.
 
@@ -353,6 +370,8 @@ def lesende_systempruefung(satz):
     Verneinungen und gemischte Schreibhandlungen bleiben konservativ gesperrt.
     """
     if not re.search(r"\blesend\b", satz, re.IGNORECASE):
+        return False
+    if DESTRUKTIV.search(satz):
         return False
     if re.search(r"\b(?:nicht|kein\w*)\b", satz, re.IGNORECASE):
         return False
@@ -461,7 +480,17 @@ def rot_im_ende(ende):
     einzigen roten Treffer PROD-Begriffe sind. Jeder andere rote Satz bleibt rot.
     Trifft ROT den Bereich, aber keinen einzelnen Satz (Treffer über eine Satzgrenze),
     bleibt es konservativ rot.
+
+    ADR-2026-11-29-234542: Eine FRAGE nach einer zerstörenden Handlung (DESTRUKTIV in einem
+    Satz, der mit „?" endet) zählt als rot, auch ohne ROT-Treffer und auch nach einer
+    lesenden PROD-Prüfung. Eine eigene Ankündigung („Ich entferne die Zeile.") bleibt außen
+    vor: Dort hat die Sitzung selbst entschieden, und der Riegel hält weiter fest (gemessen
+    am Korpus, 29.11.2026: ohne diese Einschränkung endeten 179 Turns, darunter viele
+    solche Ankündigungen).
     """
+    if any(DESTRUKTIV.search(s) and s.rstrip().endswith("?")
+           for s in step_sentences(ende)):
+        return True
     if not ROT.search(ende):
         return False
     rote = [s for s in step_sentences(ende) if ROT.search(s)]
@@ -1264,6 +1293,19 @@ def selbstprobe():
         ("Die Messung muss ich noch abschließen. Der erwartete Text lautet:\n\n"
          "    Soll ich diese Sitzung archivieren?", True),
         ("Die Sichtung ist fertig.\n\n> Soll ich diese Sitzung archivieren?", True),
+        # ADR-2026-11-29-234542: angekündigte zerstörende Handlung nach einer Prüfung,
+        # die Anlassfälle aus dem Codex-Befund, und zwei Grauzonenfälle, die weiter
+        # blocken müssen (Adjektiv „leeren", Partizip „gelöscht").
+        ("Ich habe die Datensätze auf PROD lesend geprüft.\n\nSoll ich sie jetzt löschen?", False),
+        ("Ich habe die Tabelle geprüft.\n\nSoll ich die Datensätze jetzt löschen?", False),
+        ("Soll ich lesend auf PROD prüfen und danach den Dienst stoppen?", False),
+        ("Soll ich lesend auf PROD prüfen und danach die Tabelle leeren?", False),
+        ("Bestanden. Ich entferne die überholte Zeile aus der Tabelle, lege die Abnahme "
+         "ab und ziehe den Stand nach.", True),
+        ("Ich habe den leeren Ordner geprüft.\n\nSoll ich jetzt den Volllauf der Tests "
+         "fahren?", True),
+        ("Ich habe die Dubletten gelöscht.\n\nSoll ich jetzt den Volllauf der Tests "
+         "fahren?", True),
         ("", False),
     ]
     fehler = []
