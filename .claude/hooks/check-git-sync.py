@@ -5,7 +5,7 @@ AUTO-GENERATED aus ~/.claude/hook-templates/python/check-git-sync.py
 (ausgerollt von ~/.claude/scripts/Sync-UmlautTriggers.ps1). Nicht von Hand
 editieren, sondern am Template ändern und neu syncen.
 
-Anlass 2026-08-04 (DeutscheBahn): Der SessionStart-Sync führt
+Anlass 2026-08-04 (ein Kundenrepo): Der SessionStart-Sync führt
 `git pull --rebase --autostash` aus. Dieser Befehl liefert Exit 0 auch dann, wenn
 der Autostash danach NICHT zurückgespielt werden konnte. Der Rebase selbst gilt als
 gelungen, die Zeile "Applying autostash resulted in conflicts" ist nur ein Hinweis
@@ -14,7 +14,7 @@ Dateien im Konfliktzustand, ohne dass eine Merge-Operation läuft, plus ein
 liegengebliebener autostash-Eintrag. Auffallen tut das erst beim nächsten
 Commit-Versuch ("Committing is not possible because you have unmerged files"), und
 der Zustand wird dann leicht für fremde Arbeit einer parallelen Session gehalten.
-In Markant und LMApp lagen solche Autostashes wochenlang unbemerkt.
+In zwei Kundenrepos lagen solche Autostashes wochenlang unbemerkt.
 
 Dieser Hook prüft nach dem Sync auf genau diese drei Spuren und meldet sie. Er
 greift bewusst nicht ein: Auflösen ist Handarbeit, weil ein Konflikt inhaltlich
@@ -67,7 +67,7 @@ def main():
         # AUTO_MERGE allein ist kein Abbruch, wenn es genau den Baum von HEAD trägt: Neuere
         # git-Fassungen (gemessen an Apple Git 2.54, 26.09.2026) lassen es nach einem sauber
         # beendeten `pull --rebase` liegen. Ein AUTO_MERGE neben Konflikten oder mit fremdem
-        # Baum bleibt gemeldet, das ist der DeutscheBahn-Fall vom 04.08.2026.
+        # Baum bleibt gemeldet, das ist der Anlassfall vom 04.08.2026.
         if reste == ['AUTO_MERGE'] and not konflikte:
             try:
                 with open(os.path.join(gitdir, 'AUTO_MERGE'), encoding='ascii') as f:

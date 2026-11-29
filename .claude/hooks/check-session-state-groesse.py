@@ -3,18 +3,18 @@
 
 Anlass (2026-08-08): Lebende Stand-Dateien wachsen zu chronologischen Anhäng-Logs,
 weil Sessions oben einen Absatz ergänzen statt den Stand zu überschreiben. Zuerst
-in Markant aufgefallen (TOOL-0025: pisa-bridge 2.474 Zeilen / 202 KB, Datenfreigabe
-1.683 / 260 KB, mcds-bridge 598 / 48 KB), danach über alle 17 Repos der Familie
-gemessen: 25 Dateien jenseits der Schwellen, 11 davon außerhalb von Markant.
+in einem Kundenrepo aufgefallen (Stand-Dateien mit 2.474 Zeilen / 202 KB,
+1.683 / 260 KB, 598 / 48 KB), danach über alle 17 Repos der Familie
+gemessen: 25 Dateien jenseits der Schwellen, 11 davon außerhalb dieses Repos.
 
 Das Problem ist nicht die Größe, sondern die Verlässlichkeit. In jeder der
 untersuchten Dateien stand ein überholter Absatz neben einem neueren: „Der Bau hat
 noch nicht begonnen" neben dem fertigen Bau, ADR-Stand „1 offen" gegen real 34
-geschlossene, ein Riverty-Ticket mit vier Stand-Blöcken, von denen einer im eigenen
+geschlossene, ein Ticket-Stand mit vier Stand-Blöcken, von denen einer im eigenen
 Titel als „durch den Vollzug überholt" markiert war und trotzdem stehenblieb.
 
 Zwei Schwellen, ODER-verknüpft. Beide sind nötig:
-  - Reine Zeilenzahl greift zu kurz: Markants cdh-fg-bridge hatte 80 Zeilen bei
+  - Reine Zeilenzahl greift zu kurz: ein Stand in einem Kundenrepo hatte 80 Zeilen bei
     65 KB, claudecodes cockpit.md hält mit 81 Zeilen seine Zeilenvorgabe ein und
     trägt dabei 45 KB. Der Inhalt steckt in sehr langen Zeilen.
   - Reine Byte-Zahl greift ebenfalls zu kurz, weil eine lange Liste kurzer Zeilen
@@ -52,7 +52,7 @@ STAND_LINES, STAND_BYTES = 400, 40 * 1024
 # Für Cockpits gilt BEWUSST KEINE Zeilenschwelle (None). Die Zeilenzahl eines Cockpits
 # ist durch die Zahl der Ströme bestimmt und damit legitime Streuung, nicht Verfall: das
 # Cockpit von D365TestCenter-Workspace hat 350 Zeilen bei 93 Zeichen je Zeile und ist
-# kerngesund, Markants Infopool-Cockpit führt 114 Ströme. Die Krankheit des Dateityps
+# kerngesund, das Cockpit eines Kundenrepos führt 114 Ströme. Die Krankheit des Dateityps
 # sind fette Zellen, und die trifft ausschließlich die Byte-Schwelle. Eine zunächst
 # gesetzte Schwelle von 150 Zeilen fand am Bestand keinen einzigen echten Fall und
 # erzeugte nur Fehlalarme (gemessen 2026-08-08).
@@ -78,7 +78,7 @@ JOURNAL_LINES, JOURNAL_BYTES = 400, 40 * 1024
 COCKPIT_ZELLE = 400
 
 # Die Zellenschwelle ist je Repo überschreibbar (2026-08-29, ADR-2026-08-29-210151).
-# Anlass: Innoform und DeutscheBahn tragen Cockpit-Zellen mit einem Median von 1.654 und
+# Anlass: Zwei Kundenrepos tragen Cockpit-Zellen mit einem Median von 1.654 und
 # 517 Zeichen; dort käme die Meldung bei fast jeder Pflege. Sie beim Rollout schlicht
 # auszulassen war keine Lösung, sondern eine Wette darauf, dass niemand den Generator
 # laufen lässt - der rollt in ALLE target_repos aus.
@@ -141,8 +141,7 @@ def zellengrenze(file_path):
     return wert
 
 # Beide Namensschemata sind in der Familie belegt und quer verteilt (session-state.md
-# u.a. in Markant, Zastrpay, LMApp, MelanieInterieurDesign; sessionstate.md u.a. in
-# Riverty, DeutscheBahn, claudecode), zwei Repos mischen beide. Eine Umbenennung von
+# und sessionstate.md je in mehreren Repos, darunter claudecode), zwei Repos mischen beide. Eine Umbenennung von
 # rund 300 Dateien samt aller Verweise brächte inhaltlich nichts, deshalb deckt der
 # Hook schlicht beide ab.
 STAND_NAMES = ('session-state.md', 'sessionstate.md')
@@ -156,10 +155,10 @@ STAND_NAMES = ('session-state.md', 'sessionstate.md')
 #
 # Zwei Bedingungen, beide nötig, sonst entstehen Fehlalarme:
 #  (1) ganz oben, gemessen in ZEICHEN statt Zeilen. Eine Zeilengrenze ist wertlos, wenn
-#      eine einzelne Tabellenzeile 21.861 Zeichen trägt (Riverty cockpit.md) - dann läge
+#      eine einzelne Tabellenzeile 21.861 Zeichen trägt (cockpit.md eines Kundenrepos) - dann läge
 #      der halbe Dateiinhalt im vermeintlichen Kopf.
 #  (2) in der Kopf-Blockquote oder einer Überschrift. Ohne das matcht jede beiläufige
-#      Prosa-Erwähnung: Markants INT-0039 ist ein lebender Stand und schreibt bei
+#      Prosa-Erwähnung: ein lebender Stand in einem Kundenrepo und schreibt bei
 #      Zeichen 880 "die eingefrorenen Snapshots".
 #
 # Dazu (3): die Zeile erklärt die DATEI SELBST für eingefroren. Die Kopf-Blockquote allein

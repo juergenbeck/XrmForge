@@ -31,7 +31,7 @@ mit der üblichen Repo-Config (enforcement warn, block_extensions [".md"]) warne
 .html/.htm/.txt also, während .md blockt. Wer sie ebenfalls blockend führen will,
 trägt die Endung in block_extensions ein.
 
-.html/.htm/.txt seit 2026-08-08 (Anlass in LMApp): Ein DevOps-Ticket-Kommentar lag
+.html/.htm/.txt seit 2026-08-08 (Anlass in einem Kundenrepo): Ein DevOps-Ticket-Kommentar lag
 als .html im Repo, enthielt sechs Geviertstriche und passierte die gesamte Kette
 ungehindert, weil sie nur .md kannte. Ausgerechnet die Texte, die nach außen gehen,
 liegen selten als .md vor.
@@ -54,7 +54,7 @@ Das Verhalten kommt aus der optionalen .githooks/umlaut-allowlist.json:
 Fehlt die Config: md_only + block + eingebaute Default-Ausschlüsse (COMPANION_RE,
 DEFAULT_EXCLUDE_RE) - verhält sich exakt wie die bisherige py-Repo-Version.
 
-Projekt-spezifische Zusatz-Prüfungen (z.B. Markants Z4-Drift-/Header-/Scope-Checks)
+Projekt-spezifische Zusatz-Prüfungen (z.B. Drift-/Header-/Scope-Checks eines Repos)
 liegen NICHT hier, sondern im projekt-lokalen .githooks/pre-commit-local.py, das der
 Wrapper nach diesem Hook aufruft (nur, wenn dieser Exit 0 lieferte).
 
@@ -95,7 +95,7 @@ COMPANION_RE = re.compile(
 # (Jira, Backlog, Planung), generierte Outputs und Scans, 1:1-Kopien und Fremdtext.
 # NUR im md_only-Profil aktiv. Im all_text-Profil definiert das Repo seine Ausschlüsse
 # vollständig über generated[] - sonst würde z.B. .claude/skills/ fälschlich ausgenommen,
-# obwohl ein Repo (Markant) seine Skills bewusst prüft.
+# obwohl ein Repo seine Skills bewusst prüft.
 #
 # Seit 2026-07-27 (ADR-028) NICHT mehr ausgenommen: eigene Prosa in handover/, changelog/,
 # reviews/, research/, recherche/, poc/, _archive/, 99_archiv/ sowie alte-notizen,

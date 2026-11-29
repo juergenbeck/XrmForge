@@ -97,7 +97,7 @@ ANSAGE = re.compile(
     r"falls nichts anderes kommt\b|würde ich\b|ich würde\b|ich räume\b|räume ich\b|"
     r"ich gehe .{0,20}an\b|ich sehe\b|ich hole\b|ich klär|ich nehme\b|"
     # Die Ich-Form mit „jetzt" ist die Ankündigung als solche, unabhängig vom Verb. Sie
-    # kam dazu, nachdem der Riegel am 04.09.2026 in LMApp „Ich erfasse jetzt den Kanal ab
+    # kam dazu, nachdem der Riegel am 04.09.2026 in einem Kundenrepo „Ich erfasse jetzt den Kanal ab
     # dem 28.08. vollständig ... Melde mich, wenn das steht." durchgelassen hat: keines
     # der Muster kannte eines der vier angekündigten Verben. Einzelne Verben zu sammeln
     # wäre die Bewegung, gegen die ADR-2026-09-03-113147 gebaut ist; diese Form fängt die
@@ -196,7 +196,7 @@ ERLAUBT = re.compile(
     # das Verb, und Antworten formulieren so mindestens ebenso oft.
     r"auswertung|prüfung|messung|analyse|sichtung|recherche|bereinigung|umbau|"
     r"kartierung|erhebung|zählung|korrektur|aufbereitung|"
-    # Die Tätigkeiten des LMApp-Falls vom 04.09.2026 plus die zwei aus demselben
+    # Die Tätigkeiten des Anlassfalls vom 04.09.2026 plus die zwei aus demselben
     # Bedeutungsfeld, die in der Leseliste von `messung/erkennungsluecke.py` vorkamen.
     # Bewusst NICHT aufgenommen sind „festhalt" und „durchgehen": beide erzeugten am
     # Bestand Fehltreffer auf echten Rückfragen an Jürgen („Soll ich sonst noch etwas
@@ -373,7 +373,7 @@ KAUFMAENNISCH = re.compile(r"(rechnung|angebot|vertrag|honorar|zahlung)", re.IGN
 def kaufmaennischer_gegenstand(satz):
     """True, wenn die roten Treffer des Satzes den GEGENSTAND meinen, nicht die Handlung.
 
-    ADR-2026-09-20-103646. Anlass: In Hekatron ließ der Riegel „Als nächsten Schritt trage
+    ADR-2026-09-20-103646. Anlass: In einem Kundenrepo ließ der Riegel „Als nächsten Schritt trage
     ich die Aussagen ... zum Angebotszuschnitt in SAP ... nach" enden, weil „Angebot" in
     einem Themenwort steckt. Dieselbe Bauart wie bei „teams" (Produktname gegen
     Kanalbeitrag) und „kündig" (Kündigung gegen Ankündigung): Das Wort ist richtig, seine
@@ -814,7 +814,7 @@ def selbstprobe_sammelstelle():
 
 
 def selbstprobe_sprechtext():
-    """Fälle aus dem Workshop IT-Architektur Teil 3, Repo Hekatron, 16.11.2026 (Sitzung
+    """Fälle aus dem Workshop IT-Architektur Teil 3, ein Kundenrepo, 16.11.2026 (Sitzung
     020aea), ADR-2026-11-16-211643. Positiv, Negativ, Grauzone; dazu Riegel und Sammelstelle."""
     ruby = ("„Danke, Aaron, das beruhigt. Eine Sache möchte ich trotzdem festhalten: Bei eurem "
             "Durchstich hat sich Microsoft bei der Suite angemeldet. Wenn die Suite in Dynamics "
@@ -992,7 +992,7 @@ def selbstprobe():
     Werkzeug defekt und meldet 2, nicht 0 und nicht 1."""
     proben = [
         # (Text, erwartet_blocken)
-        # ADR-2026-09-20-103646: der Positivfall aus Hekatron und sein Grauzonen-Gegenpol.
+        # ADR-2026-09-20-103646: der Positivfall aus einem Kundenrepo und sein Grauzonen-Gegenpol.
         # Der zweite ist NICHT der klare Gegenpol, sondern der Fall, an dem die Bauart ohne
         # Torbedingung einstürzt: sein einziger roter Treffer ist „Rechnung".
         ("Als nächsten Schritt trage ich die Aussagen zum Angebotszuschnitt in SAP "
@@ -1073,7 +1073,7 @@ def selbstprobe():
         # ebenso wie ohne. Wäre der Bestimmer nicht optional, fielen diese Fälle mit.
         ("Ich warte auf den Lauf. Als Nächstes prüfe ich sein Ergebnis.", False),
         ("Der Lauf läuft noch. Sobald er durch ist, prüfe ich das Ergebnis.", False),
-        # Der Fall, den Jürgen am 04.09.2026 aus LMApp gezeigt hat. Der Riegel lag dort
+        # Der Fall, den Jürgen am 04.09.2026 aus einem Kundenrepo gezeigt hat. Der Riegel lag dort
         # byte-gleich und hat ihn durchgelassen: keines der fünf Muster kannte eines der
         # vier angekündigten Verben (ADR-2026-09-04-170824).
         ("Ich erfasse jetzt den Kanal ab dem 28.08. vollständig, mit den Antwort-Threads "
@@ -1095,7 +1095,7 @@ def selbstprobe():
         ("Ich warte jetzt auf das Urteil des Inspektors und ziehe danach Stand und "
          "Journal des Vorgangs nach.", False),
         ("Ich warte jetzt auf deine Freigabe. Als Nächstes prüfe ich die Messung.", True),
-        # Der Riverty-Fall vom 04.09.2026, den Jürgen mit „schon wieder" gezeigt hat. Er
+        # Der zweite Anlassfall vom 04.09.2026, den Jürgen mit „schon wieder" gezeigt hat. Er
         # lief aus zwei unabhängigen Gründen durch: ERLAUBT kannte nur Infinitive, und ROT
         # griff auf „Teams" im Absatz davor. Der Positivfall führt beide Absätze, damit er
         # beide Ursachen bindet (ADR-2026-09-05-004350).
@@ -1107,7 +1107,7 @@ def selbstprobe():
         ("Ich schicke ihm die Zusammenfassung über Teams.", False),
         # Der Grenzfall, der vorher allein über das zu grobe „teams" gedeckt war.
         ("Soll ich den kurzen Beitrag an Marc entwerfen?", False),
-        # Der dritte Anlassfall, 05.09.2026 aus Riverty. Weder ANSAGE noch ERLAUBT trafen:
+        # Der dritte Anlassfall, 05.09.2026 aus einem Kundenrepo. Weder ANSAGE noch ERLAUBT trafen:
         # „ich \w+e jetzt" scheitert an dem „das" zwischen Verb und Adverb, und `sortier`
         # stand nicht in der Liste (ADR-2026-09-05-011212).
         ("Ich sortiere das jetzt sauber: erledigt-aber-nicht-markiert von echt offen "

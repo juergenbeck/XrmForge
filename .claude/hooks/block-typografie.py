@@ -8,7 +8,7 @@ ASCII-Pfeil ->.
 Code-Fences und Inline-Code sind ausgenommen (dort dürfen wörtlich zitierte
 Fremdinhalte stehen), in HTML zusätzlich <code>- und <pre>-Bereiche.
 
-HTML seit 2026-08-08 (LMApp): Ein DevOps-Ticket-Kommentar lag als .html im Repo,
+HTML seit 2026-08-08 (Anlass in einem Kundenrepo): Ein DevOps-Ticket-Kommentar lag als .html im Repo,
 enthielt sechs Geviertstriche, wurde von keiner Stufe der Kette gemeldet und stand
 damit bereits am Work Item. Aufgefallen erst beim Zurücklesen des geposteten
 Kommentars. Gerade die Kommunikationstexte, die nach außen gehen (Ticket-Antworten,
@@ -25,7 +25,7 @@ AUTO-GENERATED aus ~/.claude/hook-templates/python/block-typografie.py
 (ausgerollt von ~/.claude/scripts/Sync-UmlautTriggers.ps1). Nicht von Hand
 editieren, sondern am Template ändern und neu syncen.
 
-Anlass 2026-07-25 (Zastrpay): Eine Session hat trotz dokumentierter Regel massenhaft
+Anlass 2026-07-25 (ein Kundenrepo): Eine Session hat trotz dokumentierter Regel massenhaft
 Geviertstriche in Doku und einen Kunden-Mail-Entwurf geschrieben; die bestehende
 Hook-Kette prüfte Typografie nur in AskUserQuestion/TaskCreate/TaskUpdate
 (check-tool-umlaute.py), nicht in Write/Edit. Dieser Hook schließt die Lücke.

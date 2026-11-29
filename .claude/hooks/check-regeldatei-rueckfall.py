@@ -190,7 +190,7 @@ def main():
                    '%s\n\n'
                    'Der Hook misst nur, er ändert nichts. Er meldet einen Rückfall auf einen alten\n'
                    'committeten Stand und einen großen Zeilenverlust; gewöhnliches Bearbeiten bleibt\n'
-                   'still. Anlass: Markant TOOL-0035; Entscheid: claudecode ADR-2026-10-11-165331.\n'
+                   'still. Entscheid: claudecode ADR-2026-10-11-165331.\n'
                    'Diesen Befund aktiv an den Nutzer weitergeben, er sieht ihn sonst nicht.'
                    % '\n\n'.join(findings))
         print(json.dumps({'hookSpecificOutput': {'hookEventName': 'SessionStart',

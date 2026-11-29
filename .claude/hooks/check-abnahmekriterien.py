@@ -25,7 +25,7 @@ except Exception:
 # die Ausfüllhilfe, nicht die Kriterien.
 #
 # ADR-2026-08-20-0749: Die Erkennung ist FUNKTIONAL, nicht pfadbasiert. Die Vorfassung verlangte
-# /sessions/ im Pfad und fand deshalb in Markant null von 783 Kickoffs, weil die dort unter
+# /sessions/ im Pfad und fand deshalb in einem Kundenrepo null von 783 Kickoffs, weil die dort unter
 # agent-system/zellen/*/handover/ liegen. Maßgeblich ist der Dateiname nach der familienweit
 # stabilen Übergabe-Konvention, nicht der Ordner.
 ADR_RE = re.compile(
@@ -102,7 +102,7 @@ nicht ohne Rückfrage entscheiden. Bitte in Befehl, Vergleich, Messwert oder Dat
 # Adressaten, und der erste Reflex darauf wäre, den Hook ganz abzuschalten.
 # Was als Vorlage gilt: eine Datei unter einem Vorlagen-Verzeichnis, deren Name auf ADR oder
 # Kickoff deutet. Bewusst KEINE feste Pfadliste. Eine solche Liste war die erste Fassung, und
-# sie hätte nur die drei Repos erreicht, deren Ablage der von claudecode gleicht; Markant legt
+# sie hätte nur die drei Repos erreicht, deren Ablage der von claudecode gleicht; ein Kundenrepo legt
 # seine Vorlagen unter projekte/common/... ab, andere unter 06_traceability/. Derselbe
 # Pfad-statt-Funktion-Fehler wie bei der Kickoff-Erkennung (siehe oben).
 # Pfade werden vor dem Vergleich auf Schrägstriche normalisiert. Eine Zeichenklasse mit

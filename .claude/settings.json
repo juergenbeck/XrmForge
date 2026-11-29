@@ -76,6 +76,16 @@
             "command": "command -v python3 >/dev/null 2>&1 && PYBIN=python3 || PYBIN=python; D=\"${CLAUDE_PROJECT_DIR:-.}\"; [ -f \"$D/.claude/hooks/check-bash-anspruch.py\" ] || D=\"$(git rev-parse --show-toplevel 2>/dev/null)\"; HOOK=\"$D/.claude/hooks/check-bash-anspruch.py\"; [ -f \"$HOOK\" ] || exit 0; export CLAUDE_PROJECT_DIR=\"$D\"; \"$PYBIN\" -B \"$HOOK\""
           }
         ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "command -v python3 >/dev/null 2>&1 && PYBIN=python3 || PYBIN=python; D=\"${CLAUDE_PROJECT_DIR:-.}\"; [ -f \"$D/.claude/hooks/check-bash-backticks.py\" ] || D=\"$(git rev-parse --show-toplevel 2>/dev/null)\"; HOOK=\"$D/.claude/hooks/check-bash-backticks.py\"; [ -f \"$HOOK\" ] || exit 0; export CLAUDE_PROJECT_DIR=\"$D\"; \"$PYBIN\" -B \"$HOOK\""
+          }
+        ]
       }
     ],
     "PostToolUse": [

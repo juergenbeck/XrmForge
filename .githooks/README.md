@@ -151,6 +151,27 @@ Commit-Check genauso blockt.
 Import oder lässt sich der neue Stand nicht bilden, läuft der Schreibvorgang
 durch. Entscheid: ADR-2026-10-10-014632 im Repo `claudecode`.
 
+## Backtick-Sperre im Bash-Werkzeug
+
+Seit dem 23.11.2026 blockt `.claude/hooks/check-bash-backticks.py` (PreToolUse auf
+`Bash`) jedes Kommando mit einem nicht maskierten Backtick, der nicht nachweislich
+in einem wörtlichen Bereich steht, typisch innerhalb doppelter Anführungszeichen
+oder im Körper eines Heredocs mit ungequotetem Delimiter. Die Shell führt solche
+Abschnitte als Befehl aus; gemeint ist fast immer Markdown-Inline-Code in einem
+Einzeiler wie `python -c "..."` oder `echo "..."`. Anlass: Am 21.11.2026 startete
+so ein PROD-Schreibwerkzeug ohne Freigabe.
+
+Wörtlich und damit erlaubt sind einfach gequotete Strings, `$'...'`, maskierte
+Backticks, Heredocs mit gequotetem Delimiter (`<<'EOF'`) und Kommentare; dazu
+`$(...)`. Geblockt werden auch die ungequotete Altform und jeder Backtick in einem
+Befehl, der eine zweite Shell nennt (`bash`, `sh`, `ssh`, `eval` und Verwandte),
+dort auch einfach gequotet, ANSI-C-kodiert oder maskiert (`bash -c '...'`,
+`ssh host '...'`). Ausweg bei einem
+Block: den Text per Write-Werkzeug als Datei schreiben oder einen Heredoc mit
+gequotetem Delimiter am Kommandoanfang verwenden. Selbstprobe:
+`python .claude/hooks/check-bash-backticks.py --selbstprobe`. Fail-open bei jedem
+Fehler. Entscheid: ADR-2026-11-23-174719 im Repo `claudecode`.
+
 ## Sitzungsregister: parallele Sitzungen bemerken einander
 
 Seit dem 29.10.2026 trägt jedes Repo mit `kit: python` das Sitzungsregister aus
@@ -223,8 +244,8 @@ Gemeldet werden genau drei Fälle, alles andere bleibt still:
   Bei einem bewussten Umbau verschwindet die Meldung mit dem Commit.
 
 Der Hook misst nur und schreibt nie; die Meldung kommt als `additionalContext` und ist
-an den Nutzer weiterzugeben. Anlass war ein unbemerkter Rückfall der Markant-`CLAUDE.md`
-auf einen viereinhalb Monate alten Stand (Markant TOOL-0035), Entscheid
+an den Nutzer weiterzugeben. Anlass war ein unbemerkter Rückfall der `CLAUDE.md` eines Kundenrepos
+auf einen viereinhalb Monate alten Stand, Entscheid
 ADR-2026-10-11-165331 im Repo `claudecode`.
 
 ## Betreff einer Commit-Message nie mit `#` beginnen

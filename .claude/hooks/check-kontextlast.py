@@ -9,7 +9,7 @@ Ereignis. Im Subagenten (agent_id gesetzt oder Transcript unter subagents/) schw
 Misst die ECHTE Kontextfüllung aus dem jüngsten usage-Eintrag des Transcripts
 (input_tokens + cache_read_input_tokens + cache_creation_input_tokens); das ist auch
 nach einem Compact korrekt. Familien-Standard seit claudecode-ADR-2026-07-04-0943
-(Palas-Vorbild), löst die frühere Byte-Heuristik bytes/3.5 ab, die systematisch
+(Vorbild aus einem Repo der Familie), löst die frühere Byte-Heuristik bytes/3.5 ab, die systematisch
 überschätzte: die Transcript-JSONL wächst append-only, verworfene Tool-Outputs und
 Vor-Compact-Historie zählten mit.
 
@@ -666,7 +666,7 @@ def main():
     except Exception:
         st = {}
     try:
-        # lastSchwelle: Altbestand aus Innoform, damit ein laufender State nicht neu feuert.
+        # lastSchwelle: Altbestand aus einem Repo der Familie, damit ein laufender State nicht neu feuert.
         last_level = int(st.get('lastLevel', st.get('lastSchwelle', 0)) or 0)
     except Exception:
         last_level = 0

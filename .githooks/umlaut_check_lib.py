@@ -12,7 +12,7 @@ Plattformneutral (macOS / Windows / Linux). Genutzt von:
   - .claude/hooks/check-umlaute.py   (Schreib-Warnung, nicht blockierend)
 
 Verhaltensgleich zur PowerShell-Lib umlaut-check-lib.ps1 in den Windows-Repos
-(Markant): gleiche Stamm-Liste (fc=true-Teilmenge der zentralen Trigger-JSON),
+(früher handgepflegt): gleiche Stamm-Liste (fc=true-Teilmenge der zentralen Trigger-JSON),
 gleiche Filter (Code-Fences, Inline-Code, Autolinks, URLs, Link-Targets, technische
 Bezeichner, Slug-/Domain-/Dateinamen-Tokens).
 

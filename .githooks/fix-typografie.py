@@ -41,8 +41,8 @@ except Exception:
 
 INLINE = re.compile(r'`[^`]*`')
 DASH = '–—'          # Halbgeviert, Geviert
-# Pfeil-Sonderzeichen und ihr ASCII-Ersatz. Bis 2026-07-27 kannte nur Markants
-# typo_check_lib alle fünf, die zentrale Kette dagegen nur den Rechtspfeil; das
+# Pfeil-Sonderzeichen und ihr ASCII-Ersatz. Bis 2026-07-27 kannte nur die
+# typo_check_lib eines Kundenrepos alle fünf, die zentrale Kette dagegen nur den Rechtspfeil; das
 # Werkzeug war dadurch strenger als der Hook, den es bedient. Seit dem Rollout
 # derselben Menge in pre-commit.py, block-typografie.py, check-tool-umlaute.py und
 # den commit-msg-Hook decken sich Werkzeug und Durchsetzung wieder.
