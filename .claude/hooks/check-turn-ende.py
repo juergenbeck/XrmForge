@@ -388,7 +388,7 @@ def eigene_frage(satz):
 # ihr Punkt eine Satzgrenze (Codex Lauf 1 und 2). Mehrteilige Abkürzungen am Satzende
 # („… löschen u. a. Soll ich …") trennen bewusst nicht: vor einem großgeschriebenen
 # Substantiv („z. B. Datensätze") wäre die Trennung falsch; der Fehler endet den Turn.
-ABKUERZUNG = re.compile(
+ABBREVIATION = re.compile(
     r"\b(?:z|d|u|s|o|v|i|e)\.\s?(?:B|h|a|o|U|ä|g|e)\.(?=[\s)\],;:*_?!]|$)"
     r"|\b(?:bzw|ca|ggf|evtl|vgl|inkl|bspw|zzgl|ggü|max|min|Nr|Abs|Ziff|Kap|Hr|Fr|Dr)\."
     r"(?=[\s)\],;:*_?!]|$)"
@@ -410,11 +410,11 @@ _FRAGE_GRENZE = re.compile(
 )
 
 
-def fragesaetze(text):
+def question_sentences(text):
     """Sätze für `eigene_frage`: teilt wie `step_sentences`, zusätzlich hinter Satzzeichen
     mit schließender Hervorhebung, und nicht an Abkürzungspunkten."""
-    geschuetzt = ABKUERZUNG.sub(lambda m: m.group(0).replace(".", _PLATZHALTER), text or "")
-    return [s.replace(_PLATZHALTER, ".") for s in _FRAGE_GRENZE.split(geschuetzt)]
+    masked = ABBREVIATION.sub(lambda m: m.group(0).replace(".", _PLATZHALTER), text or "")
+    return [s.replace(_PLATZHALTER, ".") for s in _FRAGE_GRENZE.split(masked)]
 
 
 def lesende_systempruefung(satz):
@@ -540,10 +540,10 @@ def rot_im_ende(ende):
     am Korpus, 29.11.2026: ohne diese Einschränkung endeten 179 Turns, darunter viele
     solche Ankündigungen).
 
-    ADR-2026-11-30-041238: Die Fragesätze teilt `fragesaetze`, nicht `step_sentences`
+    ADR-2026-11-30-041238: Die Fragesätze teilt `question_sentences`, nicht `step_sentences`
     (Satzgrenze hinter Fettdruck, keine Grenze an Abkürzungspunkten).
     """
-    if any(DESTRUKTIV.search(s) and eigene_frage(s) for s in fragesaetze(ende)):
+    if any(DESTRUKTIV.search(s) and eigene_frage(s) for s in question_sentences(ende)):
         return True
     if not ROT.search(ende):
         return False
