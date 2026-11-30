@@ -352,11 +352,14 @@ def step_sentences(text):
 # etwas geschieht, sie fragen keine Handlung an (Codex-Befund an einer echten Frage zur
 # Fehlerkorrektur). „leeren" nur am Satz- oder Teilsatzende oder vor „und"/„oder",
 # sonst trifft das Adjektiv („den leeren Ordner"). Ob eine Löschung rückholbar ist, sieht
-# der Hook nicht; im Zweifel enden.
+# der Hook nicht; im Zweifel enden. ADR-2026-11-30-041238: auch vor „lassen" und „zu
+# lassen" („Soll ich die Tabelle leeren lassen?"); das Adjektiv steht vor einem Substantiv.
+# Schließende Hervorhebung direkt hinter dem Verb („**leeren** lassen") zählt nicht mit.
 DESTRUKTIV = re.compile(
     r"\b(?:lösch|überschreib|entfern|stopp|herunterfahr)(?:e|en)\b"
     r"|\bherunterzufahren\b"
-    r"|\b(?:aus|ent)?leer(?:e|en)\b(?=\s*(?:[?.!,;:)]|$)|\s+(?:und|oder)\b)"
+    r"|\b(?:aus|ent)?leer(?:e|en)\b"
+    r"(?=[*_]{0,3}(?:\s*(?:[?.!,;:)]|$)|\s+(?:und|oder|(?:zu\s+)?lassen)\b))"
     r"|\b(?i:delete|truncate|purge|wipe|drop)\b",
     re.MULTILINE,
 )
@@ -370,6 +373,48 @@ def eigene_frage(satz):
     if satz.lstrip().startswith(">"):
         return False
     return satz.rstrip(SATZENDE_SCHMUCK).endswith("?")
+
+
+# ADR-2026-11-30-041238: Satzteilung nur für die Suche nach eigenen Fragesätzen mit einer
+# zerstörenden Handlung. `step_sentences` bleibt unverändert, weil vier weitere Prüfungen
+# darauf stehen. Zwei Unterschiede: Sie trennt auch hinter schließender Hervorhebung
+# („**Soll ich … löschen?** Antworte mit Ja oder Nein."), und sie trennt nicht an
+# den Punkten üblicher Abkürzungen („Soll ich die Datensätze löschen (z. B. die aus
+# 2022)?"). Feste Liste statt allgemeiner Regel: Eine Regel „Kleinbuchstabe, Punkt,
+# Kleinbuchstabe" verschluckte echte Satzenden vor kleingeschriebenem Code oder Pfad.
+# Geschützt wird der Punkt auch vor Klammer, Satzzeichen oder schließender Hervorhebung
+# („(die aus 2022 z. B.)?", „**Dr.** Müller", „z. B.?"). „usw." und „etc." stehen oft am
+# echten Satzende: vor einem Großbuchstaben, auch hinter öffnender Hervorhebung, bleibt
+# ihr Punkt eine Satzgrenze (Codex Lauf 1 und 2). Mehrteilige Abkürzungen am Satzende
+# („… löschen u. a. Soll ich …") trennen bewusst nicht: vor einem großgeschriebenen
+# Substantiv („z. B. Datensätze") wäre die Trennung falsch; der Fehler endet den Turn.
+ABKUERZUNG = re.compile(
+    r"\b(?:z|d|u|s|o|v|i|e)\.\s?(?:B|h|a|o|U|ä|g|e)\.(?=[\s)\],;:*_?!]|$)"
+    r"|\b(?:bzw|ca|ggf|evtl|vgl|inkl|bspw|zzgl|ggü|max|min|Nr|Abs|Ziff|Kap|Hr|Fr|Dr)\."
+    r"(?=[\s)\],;:*_?!]|$)"
+    r"|\b(?:usw|etc)\.(?=[)\],;:*_?!]|\s+[*_]{0,3}[^\s*_A-ZÄÖÜ]|$)",
+)
+_PLATZHALTER = "․"  # ONE DOT LEADER, kommt in Antworten praktisch nicht vor
+# Die zusätzliche Grenze hinter Hervorhebung gilt nur nach einem Fragezeichen: hinter
+# einem Punkt trennte sie einen fett gesetzten Stichtag („bis zum **31.12.** angelegt")
+# mitten in der Frage (Codex Lauf 1). Nur Hervorhebung, keine Anführungszeichen: Hinter
+# „?“" zu trennen machte am Korpus eine zitierte Frage im Bericht („Eine Frage wie „…Soll
+# ich die Datensätze jetzt löschen?“ gilt dort als grüner Schritt") zur eigenen Frage
+# (Sichtung 30.11.2026).
+_FRAGE_GRENZE = re.compile(
+    r"(?<=[.!?])\s+"
+    r"|(?<=\?[*_])\s+"
+    r"|(?<=\?(?:\*\*|__))\s+"
+    r"|(?<=\?(?:\*\*\*|___))\s+"
+    r"|\n+"
+)
+
+
+def fragesaetze(text):
+    """Sätze für `eigene_frage`: teilt wie `step_sentences`, zusätzlich hinter Satzzeichen
+    mit schließender Hervorhebung, und nicht an Abkürzungspunkten."""
+    geschuetzt = ABKUERZUNG.sub(lambda m: m.group(0).replace(".", _PLATZHALTER), text or "")
+    return [s.replace(_PLATZHALTER, ".") for s in _FRAGE_GRENZE.split(geschuetzt)]
 
 
 def lesende_systempruefung(satz):
@@ -494,8 +539,11 @@ def rot_im_ende(ende):
     vor: Dort hat die Sitzung selbst entschieden, und der Riegel hält weiter fest (gemessen
     am Korpus, 29.11.2026: ohne diese Einschränkung endeten 179 Turns, darunter viele
     solche Ankündigungen).
+
+    ADR-2026-11-30-041238: Die Fragesätze teilt `fragesaetze`, nicht `step_sentences`
+    (Satzgrenze hinter Fettdruck, keine Grenze an Abkürzungspunkten).
     """
-    if any(DESTRUKTIV.search(s) and eigene_frage(s) for s in step_sentences(ende)):
+    if any(DESTRUKTIV.search(s) and eigene_frage(s) for s in fragesaetze(ende)):
         return True
     if not ROT.search(ende):
         return False
@@ -1327,6 +1375,46 @@ def selbstprobe():
         ('Soll ich prüfen, ob die Dubletten gelöscht sind?', True),
         ('Soll ich ein DELETE auf die Staging-Tabelle absetzen?', False),
         ('Soll ich versuchen, den Dienst herunterzufahren?', False),
+        # ADR-2026-11-30-041238: Fettdruck mit Antwortsatz, Abkürzung in der Frage,
+        # „leeren lassen“ (Codex Lauf 2, Hinweise 1 bis 3); danach Grauzonen, die halten.
+        ("Ich habe die Tabelle geprüft.\n\n**Soll ich die Datensätze jetzt löschen?** "
+         "Antworte mit Ja oder Nein.", False),
+        ("Ich habe die Tabelle geprüft.\n\nSoll ich die Datensätze löschen (z. B. die aus "
+         "2022)?", False),
+        ("Ich habe die Tabelle geprüft.\n\nSoll ich die Tabelle leeren lassen?", False),
+        ("Ich habe die Tabelle geprüft.\n\nSoll ich die Datensätze löschen (d. h. alle aus "
+         "2022)?", False),
+        ("Soll ich die Tabelle wirklich leeren lassen und danach zählen?", False),
+        ("Ich habe die Tabelle geprüft.\n\n**Soll ich jetzt den Volllauf der Tests fahren?** "
+         "Antworte mit Ja oder Nein.", True),
+        ("Soll ich die Datensätze prüfen (z. B. die aus 2022)?", True),
+        ("Ich habe die Dubletten gelöscht (z. B. die aus 2022).\n\nSoll ich jetzt den "
+         "Volllauf der Tests fahren?", True),
+        ("Soll ich den leeren Ordner prüfen lassen?", True),
+        ("Ich habe die Tabelle leeren lassen.\n\nSoll ich jetzt den Volllauf der Tests "
+         "fahren?", True),
+        ("Eine Frage wie „Ich habe geprüft. Soll ich die Datensätze jetzt löschen?“ gilt "
+         "dort als grüner Schritt.\n\nSoll ich jetzt den Volllauf der Tests fahren?", True),
+        # Codex Lauf 1 zu ADR-2026-11-30-041238: Hervorhebung um Abkürzung und Stichtag,
+        # Abkürzung vor Klammer, dreifache Hervorhebung, „usw." am echten Satzende.
+        ("Ich habe die Tabelle geprüft.\n\nSoll ich alle Datensätze löschen, die zu **Dr.** "
+         "Müller gehören?", False),
+        ("Ich habe die Tabelle geprüft.\n\nSoll ich die Datensätze löschen, die bis zum "
+         "**31.12.** angelegt wurden?", False),
+        ("Ich habe die Tabelle geprüft.\n\nSoll ich die Datensätze löschen (die aus 2022 "
+         "z. B.)?", False),
+        ("Ich habe die Tabelle geprüft.\n\n***Soll ich die Datensätze jetzt löschen?*** "
+         "Antworte mit Ja oder Nein.", False),
+        ("Ich habe die Tabelle geprüft.\n\nHier stehen Tabellen anlegen, Zeilen löschen usw. "
+         "Soll ich jetzt den Volllauf der Tests fahren?", True),
+        # Codex Lauf 2: Abkürzung vor dem Fragezeichen, Fettdruck nach „usw.", Fettdruck
+        # um „leeren" mit Gegenprobe der Adjektivlesart.
+        ("Ich habe die Tabelle geprüft.\n\nSoll ich die Datensätze löschen, die aus 2022 "
+         "z. B.?", False),
+        ("Ich habe die Tabelle geprüft.\n\nDie Liste nennt Tabellen anlegen, Zeilen löschen "
+         "usw. **Soll ich jetzt den Volllauf der Tests fahren?**", True),
+        ("Ich habe die Tabelle geprüft.\n\nSoll ich die Tabelle **leeren** lassen?", False),
+        ("Soll ich den **leeren** Ordner prüfen lassen?", True),
         ("", False),
     ]
     fehler = []
