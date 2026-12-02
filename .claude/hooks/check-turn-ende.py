@@ -333,7 +333,7 @@ def letzter_absatz(text):
 ARCHIVFRAGE_IM_ABSATZ = re.compile(_WORTLAUT)
 SCHREIBWERKZEUGE = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 SHELLWERKZEUGE = {"Bash", "PowerShell"}
-UEBERGABELAUF = re.compile(r"uebergabe\.py\b[^\n]*--vorgang\b")
+LAUF_DER_ABGABE = re.compile(r"uebergabe\.py\b[^\n]*--vorgang\b")
 OHNE_WIRKUNG = re.compile(r"(?:^|\s)(?:--trockenlauf|--help|-h)(?=\s|$|[;|&])")
 COMMIT_BEFEHL = re.compile(r"\bgit\b[^\n|;&]*\bcommit\b|Commit-Isoliert\.py")
 UEBERGABE_ERFOLG = "Alles auf origin."
@@ -379,7 +379,7 @@ def uebergabe_nach_letztem_schreiben(pfad):
             elif b.get("type") == "tool_result" and b.get("tool_use_id") in aufrufe:
                 name, befehl = aufrufe[b.get("tool_use_id")]
                 fehler = bool(b.get("is_error"))
-                if name in SHELLWERKZEUGE and UEBERGABELAUF.search(befehl):
+                if name in SHELLWERKZEUGE and LAUF_DER_ABGABE.search(befehl):
                     if OHNE_WIRKUNG.search(befehl):
                         continue
                     stand = not fehler and UEBERGABE_ERFOLG in _ergebnistext(b.get("content"))
@@ -1179,7 +1179,7 @@ def selbstprobe_inventur():
     gut = "Übergabe (abschluss) geschrieben:\n  v/sessions/h.md\n\nAlles auf origin.\nEXIT 0"
     ok = [use("u1", "Bash", lauf), res("u1", gut)]
     edit = [use("e1", "Edit"), res("e1")]
-    faelle = [
+    inv_proben = [
         ("ohne Übergabe", frage, edit, True),
         ("Edit, dann Übergabe", frage, edit + ok, False),
         ("Übergabe, dann Edit", frage, ok + [use("e2", "Write"), res("e2")], True),
@@ -1201,7 +1201,7 @@ def selbstprobe_inventur():
     ]
     fehler, verzeichnis = [], _tf.mkdtemp(prefix="turnende-inventur-")
     try:
-        for i, (name, text, zeilen, soll) in enumerate(faelle):
+        for i, (name, text, zeilen, soll) in enumerate(inv_proben):
             pfad = os.path.join(verzeichnis, "t%d.jsonl" % i)
             with open(pfad, "w", encoding="utf-8") as fh:
                 for z in zeilen:
@@ -1229,7 +1229,7 @@ def selbstprobe_inventur():
         for f in os.listdir(verzeichnis):
             os.remove(os.path.join(verzeichnis, f))
         os.rmdir(verzeichnis)
-    return fehler, len(faelle) + 3
+    return fehler, len(inv_proben) + 3
 
 
 def entscheide(daten):
