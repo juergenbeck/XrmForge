@@ -353,13 +353,14 @@ def _ergebnistext(inhalt):
 
 def uebergabe_nach_letztem_schreiben(pfad):
     """True: nach dem letzten schreibenden Aufruf liegt ein erfolgreicher Übergabelauf;
-    False: nicht; None: Transkript fehlt oder ist unlesbar (dann wird nicht gemeldet)."""
+    False: nicht; None: Transkript fehlt, ist unlesbar oder hat kein erkennbares Werkzeugergebnis
+    im Claude-Format (etwa ein Codex-Transkript; dann wird nicht gemeldet)."""
     try:
         with open(pfad, encoding="utf-8", errors="replace") as fh:
             zeilen = fh.readlines()
     except (OSError, TypeError, ValueError):
         return None
-    aufrufe, stand = {}, False
+    aufrufe, stand, erkannt = {}, False, False
     for roh in zeilen:
         try:
             satz = json.loads(roh)
@@ -379,6 +380,7 @@ def uebergabe_nach_letztem_schreiben(pfad):
             elif b.get("type") == "tool_result" and b.get("tool_use_id") in aufrufe:
                 name, befehl = aufrufe[b.get("tool_use_id")]
                 fehler = bool(b.get("is_error"))
+                erkannt = True
                 if name in SHELLWERKZEUGE and LAUF_DER_ABGABE.search(befehl):
                     if OHNE_WIRKUNG.search(befehl):
                         continue
@@ -387,7 +389,7 @@ def uebergabe_nach_letztem_schreiben(pfad):
                     stand = False
                 elif name in SHELLWERKZEUGE and COMMIT_BEFEHL.search(befehl):
                     stand = False
-    return stand
+    return stand if erkannt else None
 
 
 def pruefe_inventur_vor_archivfrage(nachricht, transkript):
@@ -1210,9 +1212,15 @@ def selbstprobe_inventur():
             if ist != soll or (soll and ist and "ADR-2026-11-24-105811" not in grund
                                and "ADR-2026-12-02-192534" not in grund):
                 fehler.append("  Inventur %s: erwartet %s, ist %s" % (name, soll, ist))
+        # Codex-ähnliches Format ohne tool_use/tool_result im Claude-Schema: fail-open.
+        with open(os.path.join(verzeichnis, "fremd.jsonl"), "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": "response_item", "payload": {"type": "function_call",
+                                 "name": "shell", "arguments": "{\"command\": [\"git\", \"commit\"]}"}}) + "\n")
         extra = [
             ("Transkript fehlt", {"last_assistant_message": frage,
                                   "transcript_path": os.path.join(verzeichnis, "fehlt.jsonl")}, False),
+            ("fremdes Format", {"last_assistant_message": frage,
+                                "transcript_path": os.path.join(verzeichnis, "fremd.jsonl")}, False),
             ("stop_hook_active", {"last_assistant_message": frage, "stop_hook_active": True,
                                   "transcript_path": os.path.join(verzeichnis, "t0.jsonl")}, False),
         ]
@@ -1229,7 +1237,7 @@ def selbstprobe_inventur():
         for f in os.listdir(verzeichnis):
             os.remove(os.path.join(verzeichnis, f))
         os.rmdir(verzeichnis)
-    return fehler, len(inv_proben) + 3
+    return fehler, len(inv_proben) + 4
 
 
 def entscheide(daten):
