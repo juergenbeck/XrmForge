@@ -338,7 +338,7 @@ ARCHIVFRAGE_IM_ABSATZ = re.compile(_WORTLAUT)
 SCHREIBWERKZEUGE = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 SHELLWERKZEUGE = {"Bash", "PowerShell"}
 COMMIT_BEFEHL = re.compile(
-    r"\bgit(?:\s+-[cC]\s+(?:\"[^\"]*\"|'[^']*'|\S+)|\s+--?[\w.-]+(?:=\S+)?)*\s+commit\b"
+    r"\bgit(?:\.exe)?(?:\s+-[cC]\s+(?:\"[^\"]*\"|'[^']*'|\S+)|\s+--?[\w.-]+(?:=\S+)?)*\s+commit\b"
     r"|Commit-Isoliert\.py")
 
 
@@ -400,7 +400,10 @@ def uebergabe_nach_letztem_schreiben(pfad, sitzung):
             elif b.get("type") == "tool_result" and b.get("tool_use_id") in aufrufe:
                 erkannt = True
                 name, befehl = aufrufe[b.get("tool_use_id")]
-                if b.get("is_error"):
+                # Ein fehlgeschlagenes Edit hat nichts geschrieben; ein Shell-Aufruf mit Commit kann vor
+                # einem späteren Fehler im selben Aufruf committet haben und zählt deshalb immer
+                # (Codex-Rückfrage zu Lauf 1).
+                if b.get("is_error") and name in SCHREIBWERKZEUGE:
                     continue
                 schreibt = name in SCHREIBWERKZEUGE or (name in SHELLWERKZEUGE and COMMIT_BEFEHL.search(befehl))
                 if not schreibt or start is None:
@@ -1215,6 +1218,11 @@ def selbstprobe_inventur():
         ("Quittung, Edit danach", frage, abgabe_lauf + [use("e1", "Write", sek=8), res("e1", 9)], True, True),
         ("Quittung, Commit danach", frage,
          abgabe_lauf + [use("c1", "Bash", 'git commit -m "x" -- a.md', sek=8), res("c1", 9)], True, True),
+        # Codex-Rückfrage zu Lauf 1: Commit mit späterem Fehler im selben Aufruf, Programmname git.exe.
+        ("Commit, dann Fehler im selben Aufruf", frage,
+         abgabe_lauf + [use("c4", "Bash", 'git commit -m x -- a.md && false', sek=8), res("c4", 9, True)], True, True),
+        ("git.exe commit danach", frage,
+         abgabe_lauf + [use("c5", "PowerShell", "git.exe commit -m x -- a.md", sek=8), res("c5", 9)], True, True),
         ("Quittung, Commit-Isoliert danach", frage,
          abgabe_lauf + [use("c2", "PowerShell", "python tools/Commit-Isoliert.py -m x a.md", sek=8), res("c2", 9)], True, True),
         # Codex-Lauf 1: gebündelter Commit im selben Aufruf, der vor dem Lauf begann.
