@@ -333,8 +333,13 @@ def letzter_absatz(text):
 # während ihm endete. Grenzen: eine Umleitung (`>`) ohne Commit zählt nicht als Schreiben; die
 # Frage nur als Schaltfläche des Abschlusskastens sieht der Hook nicht. Fehlt das Transkript,
 # ist es unlesbar oder hat es kein Werkzeugergebnis im Claude-Format (etwa ein Codex-
-# Transkript), lässt der Hook durch (fail-open).
+# Transkript), lässt der Hook durch (fail-open). Ausgewertet werden nur Einträge vom Typ `user`
+# oder `assistant` mit Zeitstempel: Claude Code schreibt daneben Einträge wie `api-request-blob`
+# ohne Zeitstempel, die frühere Nachrichten samt alter Werkzeugergebnisse wiederholen; sie als
+# Schreiben zu werten, hielt die Frage in drei von fünf echten Sitzungen ohne spätere
+# Schreibarbeit fälschlich an (Opus-Abnahme, 04.12.2026).
 ARCHIVFRAGE_IM_ABSATZ = re.compile(_WORTLAUT)
+TRANSKRIPT_TYPEN = {"user", "assistant"}
 SCHREIBWERKZEUGE = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 SHELLWERKZEUGE = {"Bash", "PowerShell"}
 COMMIT_BEFEHL = re.compile(
@@ -386,7 +391,8 @@ def uebergabe_nach_letztem_schreiben(pfad, sitzung):
             satz = json.loads(roh)
         except ValueError:
             continue
-        if not isinstance(satz, dict) or satz.get("isSidechain"):
+        if (not isinstance(satz, dict) or satz.get("isSidechain") or satz.get("type") not in TRANSKRIPT_TYPEN
+                or _zeitpunkt(satz.get("timestamp")) is None):
             continue
         inhalt = (satz.get("message") or {}).get("content")
         if not isinstance(inhalt, list):
@@ -1239,6 +1245,24 @@ def selbstprobe_inventur():
         ("git -C pfad commit danach", frage,
          abgabe_lauf + [use("c3", "Bash", 'git -C "C:/x y" commit -m z', sek=8), res("c3", 9)], True, True),
         ("fehlgeschlagenes Edit danach", frage, abgabe_lauf + [use("e3", "Edit", sek=8), res("e3", 9, True)], True, False),
+        # Opus-Abnahme: Wiederholung alter Ergebnisse in Einträgen ohne Zeitstempel (echtes Format
+        # `api-request-blob`) ist kein Schreiben; ein späteres echtes Edit blockt weiter.
+        ("alte Ergebnisse als Wiederholung ohne Zeitstempel", frage,
+         edit_vorher + abgabe_lauf + [{"type": "api-request-blob", "message": {"content": [
+             {"type": "tool_use", "id": "w1", "name": "Edit", "input": {"file_path": "x.md"}}]}},
+             {"type": "api-request-blob", "message": {"content": [
+                 {"type": "tool_result", "tool_use_id": "w1", "content": "ok", "is_error": False}]}}], True, False),
+        # Beide Filter einzeln: fremder Typ mit Zeitstempel und user-Eintrag ohne Zeitstempel.
+        ("fremder Eintragstyp mit Zeitstempel", frage,
+         abgabe_lauf + [dict(use("w2", "Edit", sek=8), type="api-request-blob"),
+                        dict(res("w2", 9), type="api-request-blob")], True, False),
+        ("Ergebnis ohne Zeitstempel", frage,
+         abgabe_lauf + [use("w3", "Edit", sek=8),
+                        {k: v for k, v in res("w3", 9).items() if k != "timestamp"}], True, False),
+        ("Wiederholung ohne Zeitstempel, dann echtes Edit", frage,
+         abgabe_lauf + [{"type": "api-request-blob", "message": {"content": [
+             {"type": "tool_result", "tool_use_id": "u1", "content": "ok", "is_error": False}]}},
+             use("e5", "Edit", sek=8), res("e5", 9)], True, True),
         ("Schreiben nur im Subagenten", frage,
          abgabe_lauf + [dict(use("e4", "Edit", sek=8), isSidechain=True), dict(res("e4", 9), isSidechain=True)], True, False),
         # Codex-Lauf 1: Suche nach Aufruf und Erfolgszeile ohne Quittung belegt nichts.
