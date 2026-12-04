@@ -665,70 +665,70 @@ def meldung(pct, tokens, window, reached, herkunft):
 # === KONTEXTLAST-TEXTE ENDE ===
 
 
-# Sperre je Sitzung (ADR-2026-12-04-120525, Codex-Läufe 1 und 2): Parallele Werkzeugaufrufe einer
+# Sperre je Sitzung (ADR-2026-12-04-120525, Codex-Läufe 1 bis 3): Parallele Werkzeugaufrufe einer
 # Sitzung starten den Hook gleichzeitig; ohne Sperre überschreibt ein Lauf den Zähler des anderen, und
-# eine fällige Erinnerung geht verloren. Die Sperre ist eine Nachbardatei (O_EXCL) mit einer eigenen
-# Marke. Freigegeben und geschrieben wird nur, solange die Marke noch die eigene ist; eine verwaiste
-# Sperre (älter als SPERRE_ALT_S) wird per Umbenennen übernommen. Bekommt ein Lauf die Sperre nicht
-# innerhalb von SPERRE_WARTEN_S, läuft er gar nicht (keine Ausgabe, kein State); die Erinnerung ab
-# 60 % holt ihn beim nächsten Lauf ein. Nur wenn die Sperrdatei sich gar nicht anlegen lässt (kein
-# nutzbarer Temp-Ordner), läuft er ohne Sperre.
+# eine fällige Erinnerung geht verloren. Gesperrt wird mit einer Betriebssystem-Sperre auf einer
+# Nachbardatei (Windows msvcrt.locking, sonst fcntl.flock). Das Betriebssystem gibt sie frei, wenn der
+# Prozess endet, auch wenn er abgebrochen wird; eine verwaiste Sperre, ihre Übernahme und ein
+# überholter Halter, der noch schreibt, kommen damit nicht vor. Bekommt ein Lauf die Sperre nicht
+# innerhalb von SPERRE_WARTEN_S oder lässt sich die Sperrdatei nicht öffnen, läuft er gar nicht (keine
+# Ausgabe, kein State); die Erinnerung ab 60 % holt ihn beim nächsten Lauf ein. Ohne nutzbaren
+# Temp-Ordner (kein State) läuft er ohne Sperre.
 SPERRE_WARTEN_S = 10.0
-SPERRE_ALT_S = 30.0
-OHNE_SPERRE = ('', '')
+OHNE_SPERRE = 'ohne'
+
+
+def _sperre_versuchen(fh):
+    if os.name == 'nt':
+        import msvcrt
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
 def _sperre_holen(pfad):
-    """(Sperrdatei, Marke); OHNE_SPERRE, wenn keine Sperre möglich ist; None nach Ablauf der Wartezeit."""
+    """Offene, gesperrte Sperrdatei; OHNE_SPERRE ohne State-Datei; None, wenn kein Lauf stattfinden darf."""
     import time
-    import uuid
     if not pfad:
         return OHNE_SPERRE
-    sperre = pfad + '.lock'
-    marke = '%d-%s' % (os.getpid(), uuid.uuid4().hex)
+    try:
+        fh = open(pfad + '.lock', 'a+b')
+    except Exception:
+        return None
     ende = time.time() + SPERRE_WARTEN_S
     while True:
         try:
-            fd = os.open(sperre, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            try:
-                os.write(fd, marke.encode('ascii'))
-            finally:
-                os.close(fd)
-            return (sperre, marke)
-        except FileExistsError:
-            try:
-                if time.time() - os.path.getmtime(sperre) > SPERRE_ALT_S:
-                    # Übernahme über Umbenennen: nur ein Lauf bekommt die Datei, der andere wartet weiter.
-                    weg = sperre + '.alt-' + marke
-                    os.replace(sperre, weg)
-                    os.remove(weg)
-                    continue
-            except OSError:
-                pass
+            _sperre_versuchen(fh)
+            return fh
+        except OSError:
             if time.time() >= ende:
+                fh.close()
                 return None
             time.sleep(0.03)
         except Exception:
-            return OHNE_SPERRE
-
-
-def _sperre_eigen(s):
-    """Gehört die Sperre noch diesem Lauf? Ohne Sperre (OHNE_SPERRE) immer ja."""
-    if s == OHNE_SPERRE:
-        return True
-    try:
-        with open(s[0], encoding='ascii') as fh:
-            return fh.read() == s[1]
-    except Exception:
-        return False
+            fh.close()
+            return None
 
 
 def _sperre_freigeben(s):
-    if s and s != OHNE_SPERRE and _sperre_eigen(s):
-        try:
-            os.remove(s[0])
-        except OSError:
-            pass
+    if s is None or s == OHNE_SPERRE:
+        return
+    try:
+        if os.name == 'nt':
+            import msvcrt
+            s.seek(0)
+            msvcrt.locking(s.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(s.fileno(), fcntl.LOCK_UN)
+    except Exception:
+        pass
+    try:
+        s.close()
+    except Exception:
+        pass
 
 
 def main():
@@ -808,8 +808,7 @@ def _lauf(data, state_file, transcript_path, ereignis, sperre=OHNE_SPERRE):
             st['verlauf'] = verlauf[-VERLAUF_MAX:]
         except Exception:
             pass
-        # Wurde die Sperre inzwischen übernommen, ist dieser Lauf überholt und schreibt nicht.
-        if not state_file or not _sperre_eigen(sperre):
+        if not state_file:
             return
         try:
             neu = state_file + '.%d.neu' % os.getpid()
