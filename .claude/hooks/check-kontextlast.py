@@ -6,6 +6,13 @@ Users bekommt, ihre Schwellen erfährt (ADR-2026-11-07-190610 im Repo claudecode
 mit dem Ereignisnamen aus der Eingabe; jede Schwelle einmal je Sitzung, gleich an welchem
 Ereignis. Im Subagenten (agent_id gesetzt oder Transcript unter subagents/) schweigt er.
 
+Ab ERINNERUNG_AB (60 %) kommt die Reaktion der erreichten Schwelle als ERINNERUNG wieder, solange
+die Füllung nicht darunter fällt: bei jedem UserPromptSubmit, nach ERINNERUNG_WERKZEUGAUFRUFE
+PostToolUse-Läufen und bei einem Anstieg um ERINNERUNG_SCHRITT Punkte seit der letzten Meldung.
+Anlass: Eine Schwelle galt als gemeldet, auch wenn die Meldung die Sitzung nie erreichte
+(ADR-2026-12-04-120525 im Repo claudecode). Eine Region schaltet das mit `ERINNERUNG = False` ab.
+Der State führt dazu die Liste `verlauf` der letzten VERLAUF_MAX Läufe zur Diagnose.
+
 Misst die ECHTE Kontextfüllung aus dem jüngsten usage-Eintrag des Transcripts
 (input_tokens + cache_read_input_tokens + cache_creation_input_tokens); das ist auch
 nach einem Compact korrekt. Familien-Standard seit claudecode-ADR-2026-07-04-0943
@@ -55,6 +62,11 @@ except Exception:
 
 SCHWELLEN = [50, 60, 70, 85]
 DEFAULT_WINDOW = 1000000
+# Wiederholte Pflichtmeldung (ADR-2026-12-04-120525 im Repo claudecode).
+ERINNERUNG_AB = 60
+ERINNERUNG_WERKZEUGAUFRUFE = 10
+ERINNERUNG_SCHRITT = 5
+VERLAUF_MAX = 40
 # Gelesen wird nur das Ende des Transcripts; der jüngste usage-Eintrag steht dort. Erst wenn
 # dieser Ausschnitt keinen trägt, wird die ganze Datei gelesen (ADR-2026-11-07-190610).
 LESE_ENDE_BYTES = 4 * 1024 * 1024
@@ -516,10 +528,17 @@ def meldung_absolut_standard(tokens, schwelle):
 # weil ihr REAKTION-Dict eine Schwelle nicht kennt. Inhalt: globale CLAUDE.md, Abschnitt
 # „Automatische Sessionübergabe ab 60 % Kontext“ (ADR-2026-11-07-122259 im Repo claudecode).
 STANDARD_REAKTION = {
-    50: "Leise Schwelle: den Stand dem User sichtbar nennen (absolute Token-Zahl, Prozent, "
-        "Schwelle). Noch keine Übergabe; den laufenden Mikro-Auftrag so schneiden, dass er vor "
-        "60 % committet ist. Ab 60 % verdichtet die Sitzung, wenn ihr Strang weiterläuft, "
-        "sonst übergibt sie automatisch.",
+    50: "50-%-Schwelle, weiche Verdichtung (globale CLAUDE.md, Abschnitt „Automatische "
+        "Sessionübergabe ab 60 % Kontext“, ADR-2026-12-04-120525): den Stand dem User sichtbar "
+        "nennen (absolute Token-Zahl, Prozent, Schwelle). Dann VERDICHTEN, wenn der Strang in "
+        "dieser Sitzung weiterläuft und das Werkzeug mcp__kontext-wache__verdichten verfügbar "
+        "ist: erst den vollständigen Checkpoint („alles gut“, Schritte 0 bis 5), dann das "
+        "Werkzeug aufrufen und den Turn sofort beenden. Sammelt die Sitzung gerade noch Material "
+        "für einen laufenden Schritt (Lesen, Messen, Suchen, dessen Ergebnis noch nicht "
+        "weggeschrieben ist), darf sie aufschieben: sie nennt das dem User sichtbar in einem Satz "
+        "(was sie noch sammelt) und verdichtet, sobald der Schritt steht. Ohne das Werkzeug oder "
+        "ohne weiterlaufenden Strang jetzt noch nicht übergeben. Ab 60 % ist Verdichten oder "
+        "Übergeben Pflicht.",
     60: "60-%-Schwelle, ohne Rückfrage handeln (globale CLAUDE.md, Abschnitt „Automatische "
         "Sessionübergabe ab 60 % Kontext“, ADR-2026-11-15-070648). VERDICHTEN, wenn der Strang "
         "in dieser Sitzung weiterläuft (offene grüne oder gelbe Punkte, kein Strangwechsel, kein "
@@ -560,6 +579,18 @@ def meldung_standard(pct, tokens, window, reached, herkunft):
     )
 
 
+def erinnerung_kopf(nummer, gemeldet_pct):
+    """Vorspann der wiederholten Meldung; der Rumpf ist die Reaktion der erreichten Schwelle."""
+    return (
+        "ERINNERUNG Nr. %d (Hook check-kontextlast, ADR-2026-12-04-120525 im Repo claudecode): "
+        "Die Kontextfüllung liegt weiter bei mindestens %d %%, zuletzt gemeldet bei ~%d %%. Diese "
+        "Meldung kommt wieder, solange nicht verdichtet ist. Läuft der Checkpoint für die "
+        "Verdichtung schon, ihn zu Ende führen, sonst nichts Zusätzliches. Ist bereits vollständig "
+        "übergeben, genügt ein Satz an den User, dass übergeben ist."
+        % (nummer, ERINNERUNG_AB, gemeldet_pct)
+    )
+
+
 # === KONTEXTLAST-TEXTE ANFANG (repo-spezifisch, vom Sync nicht angetastet) ===
 # Alles zwischen diesen beiden Markern gehört diesem Repo. Der Sync rendert den
 # Rahmen darum herum neu und lässt diese Region unverändert stehen. Pflicht ist
@@ -572,10 +603,17 @@ def meldung_standard(pct, tokens, window, reached, herkunft):
 # der Meldungstext braucht, gehören ebenfalls hierher.
 
 REAKTION = {
-    50: "Leise Schwelle: den Stand dem User sichtbar nennen (absolute Token-Zahl, Prozent, "
-        "Schwelle). Noch keine Übergabe; den laufenden Mikro-Auftrag so schneiden, dass er vor "
-        "60 % committet ist. Ab 60 % verdichtet die Sitzung, wenn ihr Strang weiterläuft, "
-        "sonst übergibt sie automatisch.",
+    50: "50-%-Schwelle, weiche Verdichtung (globale CLAUDE.md, Abschnitt „Automatische "
+        "Sessionübergabe ab 60 % Kontext“, ADR-2026-12-04-120525): den Stand dem User sichtbar "
+        "nennen (absolute Token-Zahl, Prozent, Schwelle). Dann VERDICHTEN, wenn der Strang in "
+        "dieser Sitzung weiterläuft und das Werkzeug mcp__kontext-wache__verdichten verfügbar "
+        "ist: erst den vollständigen Checkpoint („alles gut“, Schritte 0 bis 5), dann das "
+        "Werkzeug aufrufen und den Turn sofort beenden. Sammelt die Sitzung gerade noch Material "
+        "für einen laufenden Schritt (Lesen, Messen, Suchen, dessen Ergebnis noch nicht "
+        "weggeschrieben ist), darf sie aufschieben: sie nennt das dem User sichtbar in einem Satz "
+        "(was sie noch sammelt) und verdichtet, sobald der Schritt steht. Ohne das Werkzeug oder "
+        "ohne weiterlaufenden Strang jetzt noch nicht übergeben. Ab 60 % ist Verdichten oder "
+        "Übergeben Pflicht.",
     60: "60-%-Schwelle, ohne Rückfrage handeln (globale CLAUDE.md, Abschnitt „Automatische "
         "Sessionübergabe ab 60 % Kontext“, ADR-2026-11-15-070648). VERDICHTEN, wenn der Strang "
         "in dieser Sitzung weiterläuft (offene grüne oder gelbe Punkte, kein Strangwechsel, kein "
@@ -733,19 +771,50 @@ def main():
 
     teile = []
 
-    due = [s for s in SCHWELLEN if pct >= s and s > last_level]
-    if due:
-        reached = max(due)
-        last_level = reached
+    def reaktion(reached):
         try:
-            teile.append(meldung(pct, tokens, window, reached, herkunft))
+            return meldung(pct, tokens, window, reached, herkunft)
         except Exception:
             # Die Region kennt die Schwelle nicht (oder ist defekt): Rahmen meldet selbst,
             # damit die Übergabe-Anweisung nicht still entfällt (ADR-2026-11-07-122259).
             try:
-                teile.append(meldung_standard(pct, tokens, window, reached, herkunft))
+                return meldung_standard(pct, tokens, window, reached, herkunft)
             except Exception:
-                pass
+                return None
+
+    # Wiederholte Pflichtmeldung ab ERINNERUNG_AB (ADR-2026-12-04-120525): Zähler seit der
+    # letzten Meldung dieser Stufe; unter der Stufe ruht sie.
+    try:
+        seit_meldung = int(st.get('seitMeldung', 0) or 0)
+        gemeldet_pct = int(st.get('gemeldetPct', 0) or 0)
+        erinnerungen = int(st.get('erinnerungen', 0) or 0)
+    except Exception:
+        seit_meldung, gemeldet_pct, erinnerungen = 0, 0, 0
+    if ereignis == 'PostToolUse':
+        seit_meldung += 1
+    gemeldet = ''
+
+    due = [s for s in SCHWELLEN if pct >= s and s > last_level]
+    if due:
+        reached = max(due)
+        last_level = reached
+        text = reaktion(reached)
+        if text:
+            teile.append(text)
+        gemeldet = str(reached)
+        seit_meldung, gemeldet_pct, erinnerungen = 0, pct, 0
+    elif (pct >= ERINNERUNG_AB and globals().get('ERINNERUNG', True) is not False
+          and (ereignis == 'UserPromptSubmit' or seit_meldung >= ERINNERUNG_WERKZEUGAUFRUFE
+               or pct >= gemeldet_pct + ERINNERUNG_SCHRITT)):
+        reached = max(s for s in SCHWELLEN if s <= pct)
+        text = reaktion(reached)
+        if text:
+            erinnerungen += 1
+            teile.append(erinnerung_kopf(erinnerungen, gemeldet_pct) + '\n\n' + text)
+            gemeldet = 'E%d' % reached
+            seit_meldung, gemeldet_pct = 0, pct
+    if pct < ERINNERUNG_AB:
+        seit_meldung, erinnerungen = 0, 0
 
     # Absolute Schwelle: einmal je Anstieg, nach dem Unterschreiten (Komprimieren) wieder scharf.
     schwelle = schwelle_absolut(os.environ.get('CLAUDE_PROJECT_DIR') or data.get('cwd') or '')
@@ -761,7 +830,20 @@ def main():
 
     st['lastLevel'] = last_level
     st['absolutGemeldet'] = absolut_gemeldet
+    st['seitMeldung'] = seit_meldung
+    st['gemeldetPct'] = gemeldet_pct
+    st['erinnerungen'] = erinnerungen
     st.pop('lastSchwelle', None)
+    # Diagnose (ADR-2026-12-04-120525): welcher Lauf hat was gemeldet. Einstieg und Elternprozess
+    # unterscheiden einen zweiten Prozess mit derselben Sitzungs-ID.
+    try:
+        import time
+        verlauf = st.get('verlauf') if isinstance(st.get('verlauf'), list) else []
+        verlauf.append([time.strftime('%Y-%m-%dT%H:%M:%S'), ereignis, pct, gemeldet,
+                        os.environ.get('CLAUDE_CODE_ENTRYPOINT', ''), os.getppid()])
+        st['verlauf'] = verlauf[-VERLAUF_MAX:]
+    except Exception:
+        pass
     state_schreiben()
 
     if not teile:
