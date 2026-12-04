@@ -4,7 +4,7 @@
 Läuft an beiden Ereignissen, damit auch eine autark arbeitende Sitzung, die keine Nachricht des
 Users bekommt, ihre Schwellen erfährt (ADR-2026-11-07-190610 im Repo claudecode). Gemeldet wird
 mit dem Ereignisnamen aus der Eingabe; jede Schwelle einmal je Sitzung, gleich an welchem
-Ereignis. Im Subagenten (agent_id gesetzt oder Transcript unter subagents/) schweigt er.
+Ereignis, ab 60 % mit Erinnerung (unten). Im Subagenten (agent_id gesetzt oder Transcript unter subagents/) schweigt er.
 
 Ab ERINNERUNG_AB (60 %) kommt die Reaktion der erreichten Schwelle als ERINNERUNG wieder, solange
 die Füllung nicht darunter fällt: bei jedem UserPromptSubmit, nach ERINNERUNG_WERKZEUGAUFRUFE
@@ -665,6 +665,48 @@ def meldung(pct, tokens, window, reached, herkunft):
 # === KONTEXTLAST-TEXTE ENDE ===
 
 
+# Sperre je Sitzung (ADR-2026-12-04-120525, Codex-Lauf 1): Parallele Werkzeugaufrufe einer Sitzung
+# starten den Hook gleichzeitig; ohne Sperre überschreibt ein Lauf den Zähler des anderen, und eine
+# fällige Erinnerung geht verloren. Gesperrt wird über eine Nachbardatei (O_EXCL), geschrieben per
+# Nachbardatei und os.replace. Bekommt ein Lauf die Sperre nicht, läuft er ohne sie (fail-open).
+SPERRE_WARTEN_S = 3.0
+SPERRE_ALT_S = 15.0
+
+
+def _sperre_holen(pfad):
+    import time
+    if not pfad:
+        return None
+    sperre = pfad + '.lock'
+    ende = time.time() + SPERRE_WARTEN_S
+    while True:
+        try:
+            fd = os.open(sperre, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode('ascii'))
+            os.close(fd)
+            return sperre
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(sperre) > SPERRE_ALT_S:
+                    os.remove(sperre)
+                    continue
+            except OSError:
+                pass
+            if time.time() >= ende:
+                return None
+            time.sleep(0.03)
+        except Exception:
+            return None
+
+
+def _sperre_freigeben(sperre):
+    if sperre:
+        try:
+            os.remove(sperre)
+        except OSError:
+            pass
+
+
 def main():
     raw = ''
     try:
@@ -686,7 +728,6 @@ def main():
     if data.get('agent_id') or 'subagents' in teile_pfad:
         return 0
 
-    # höchste bereits gemeldete Schwelle aus dem State-File
     # Ohne nutzbares Temp-Verzeichnis läuft der Hook ohne State weiter: eine sicher erkennbare
     # Ursache (Kindsitzung, fehlendes Transcript an PostToolUse) wird trotzdem gemeldet.
     try:
@@ -695,6 +736,19 @@ def main():
         state_file = os.path.join(state_dir, 'session-' + str(session_id) + '.json')
     except Exception:
         state_file = None
+    sperre = _sperre_holen(state_file)
+    try:
+        msg = _lauf(data, state_file, transcript_path, ereignis)
+    finally:
+        _sperre_freigeben(sperre)
+    if msg:
+        print(json.dumps({'hookSpecificOutput': {'hookEventName': ereignis,
+                                                 'additionalContext': msg}}, ensure_ascii=False))
+    return 0
+
+
+def _lauf(data, state_file, transcript_path, ereignis):
+    """Ein Lauf unter der Sperre: State lesen, entscheiden, State schreiben. Liefert den Text oder ''."""
     st = {}
     try:
         with open(state_file, encoding='utf-8') as fh:
@@ -708,14 +762,36 @@ def main():
         last_level = int(st.get('lastLevel', st.get('lastSchwelle', 0)) or 0)
     except Exception:
         last_level = 0
+    # Eine 50 aus einer Fassung vor der weichen Stufe hat die neue Anweisung nicht gebracht: einmal
+    # neu scharf stellen (ADR-2026-12-04-120525, Codex-Lauf 1).
+    if last_level == 50 and not st.get('weich50'):
+        last_level = 0
     absolut_gemeldet = bool(st.get('absolutGemeldet', False))
+    # Diagnose (ADR-2026-12-04-120525): jeder Lauf der Hauptkette kommt in den Verlauf, auch ohne
+    # Messwert, mit allen ausgegebenen Meldungsarten. Einstieg und Elternprozess unterscheiden einen
+    # zweiten Prozess mit derselben Sitzungs-ID.
+    lauf = {'pct': None, 'gemeldet': []}
+    # Ab hier führt diese Fassung den State: eine spätere 50 (etwa nach einer Verdichtung von 62
+    # auf 59 %) ist dann keine Altlast mehr.
+    st['weich50'] = True
 
     def state_schreiben():
+        try:
+            import time
+            verlauf = st.get('verlauf') if isinstance(st.get('verlauf'), list) else []
+            verlauf.append([time.strftime('%Y-%m-%dT%H:%M:%S'), ereignis, lauf['pct'],
+                            ','.join(lauf['gemeldet']), os.environ.get('CLAUDE_CODE_ENTRYPOINT', ''),
+                            os.getppid()])
+            st['verlauf'] = verlauf[-VERLAUF_MAX:]
+        except Exception:
+            pass
         if not state_file:
             return
         try:
-            with open(state_file, 'w', encoding='utf-8') as fh:
+            neu = state_file + '.%d.neu' % os.getpid()
+            with open(neu, 'w', encoding='utf-8') as fh:
                 json.dump(st, fh)
+            os.replace(neu, state_file)
         except Exception:
             pass
 
@@ -739,17 +815,16 @@ def main():
     st['size'] = details.get('size')
     if grund:
         if st.get('nichtMessbar') == grund:
+            lauf['gemeldet'].append('still:' + grund)
             state_schreiben()
-            return 0
+            return ''
         st['nichtMessbar'] = grund
+        lauf['gemeldet'].append('N:' + grund)
         state_schreiben()
         try:
-            text = (globals().get('meldung_nicht_messbar') or meldung_nicht_messbar_standard)(grund, details)
+            return (globals().get('meldung_nicht_messbar') or meldung_nicht_messbar_standard)(grund, details)
         except Exception:
-            text = meldung_nicht_messbar_standard(grund, details)
-        print(json.dumps({'hookSpecificOutput': {'hookEventName': ereignis,
-                                                 'additionalContext': text}}, ensure_ascii=False))
-        return 0
+            return meldung_nicht_messbar_standard(grund, details)
     st['nichtMessbar'] = None
 
     if 'tokens' in details:
@@ -757,11 +832,13 @@ def main():
     else:
         tokens, modell = kontext_tokens(transcript_path)
     if not tokens:
+        lauf['gemeldet'].append('ohne-tokens')
         state_schreiben()
-        return 0
+        return ''
 
     window, herkunft = fenster_ableiten(modell)
     pct = tokens * 100 // window
+    lauf['pct'] = pct
 
     # Nach einer Verdichtung liegt die Füllung unter der gemeldeten Schwelle. Dann zählt nur,
     # was die heutige Füllung schon erreicht hat, sonst bliebe der nächste Anstieg auf 60 %
@@ -792,7 +869,6 @@ def main():
         seit_meldung, gemeldet_pct, erinnerungen = 0, 0, 0
     if ereignis == 'PostToolUse':
         seit_meldung += 1
-    gemeldet = ''
 
     due = [s for s in SCHWELLEN if pct >= s and s > last_level]
     if due:
@@ -801,7 +877,7 @@ def main():
         text = reaktion(reached)
         if text:
             teile.append(text)
-        gemeldet = str(reached)
+        lauf['gemeldet'].append(str(reached))
         seit_meldung, gemeldet_pct, erinnerungen = 0, pct, 0
     elif (pct >= ERINNERUNG_AB and globals().get('ERINNERUNG', True) is not False
           and (ereignis == 'UserPromptSubmit' or seit_meldung >= ERINNERUNG_WERKZEUGAUFRUFE
@@ -811,7 +887,7 @@ def main():
         if text:
             erinnerungen += 1
             teile.append(erinnerung_kopf(erinnerungen, gemeldet_pct) + '\n\n' + text)
-            gemeldet = 'E%d' % reached
+            lauf['gemeldet'].append('E%d' % reached)
             seit_meldung, gemeldet_pct = 0, pct
     if pct < ERINNERUNG_AB:
         seit_meldung, erinnerungen = 0, 0
@@ -825,6 +901,7 @@ def main():
         try:
             text_absolut = globals().get('meldung_absolut') or meldung_absolut_standard
             teile.append(text_absolut(tokens, schwelle))
+            lauf['gemeldet'].append('A')
         except Exception:
             pass
 
@@ -834,25 +911,8 @@ def main():
     st['gemeldetPct'] = gemeldet_pct
     st['erinnerungen'] = erinnerungen
     st.pop('lastSchwelle', None)
-    # Diagnose (ADR-2026-12-04-120525): welcher Lauf hat was gemeldet. Einstieg und Elternprozess
-    # unterscheiden einen zweiten Prozess mit derselben Sitzungs-ID.
-    try:
-        import time
-        verlauf = st.get('verlauf') if isinstance(st.get('verlauf'), list) else []
-        verlauf.append([time.strftime('%Y-%m-%dT%H:%M:%S'), ereignis, pct, gemeldet,
-                        os.environ.get('CLAUDE_CODE_ENTRYPOINT', ''), os.getppid()])
-        st['verlauf'] = verlauf[-VERLAUF_MAX:]
-    except Exception:
-        pass
     state_schreiben()
-
-    if not teile:
-        return 0
-    msg = '\n\n'.join(teile)
-
-    print(json.dumps({'hookSpecificOutput': {'hookEventName': ereignis,
-                                             'additionalContext': msg}}, ensure_ascii=False))
-    return 0
+    return '\n\n'.join(teile)
 
 
 if __name__ == '__main__':
