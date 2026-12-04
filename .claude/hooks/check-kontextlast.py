@@ -665,30 +665,43 @@ def meldung(pct, tokens, window, reached, herkunft):
 # === KONTEXTLAST-TEXTE ENDE ===
 
 
-# Sperre je Sitzung (ADR-2026-12-04-120525, Codex-Lauf 1): Parallele Werkzeugaufrufe einer Sitzung
-# starten den Hook gleichzeitig; ohne Sperre überschreibt ein Lauf den Zähler des anderen, und eine
-# fällige Erinnerung geht verloren. Gesperrt wird über eine Nachbardatei (O_EXCL), geschrieben per
-# Nachbardatei und os.replace. Bekommt ein Lauf die Sperre nicht, läuft er ohne sie (fail-open).
-SPERRE_WARTEN_S = 3.0
-SPERRE_ALT_S = 15.0
+# Sperre je Sitzung (ADR-2026-12-04-120525, Codex-Läufe 1 und 2): Parallele Werkzeugaufrufe einer
+# Sitzung starten den Hook gleichzeitig; ohne Sperre überschreibt ein Lauf den Zähler des anderen, und
+# eine fällige Erinnerung geht verloren. Die Sperre ist eine Nachbardatei (O_EXCL) mit einer eigenen
+# Marke. Freigegeben und geschrieben wird nur, solange die Marke noch die eigene ist; eine verwaiste
+# Sperre (älter als SPERRE_ALT_S) wird per Umbenennen übernommen. Bekommt ein Lauf die Sperre nicht
+# innerhalb von SPERRE_WARTEN_S, läuft er gar nicht (keine Ausgabe, kein State); die Erinnerung ab
+# 60 % holt ihn beim nächsten Lauf ein. Nur wenn die Sperrdatei sich gar nicht anlegen lässt (kein
+# nutzbarer Temp-Ordner), läuft er ohne Sperre.
+SPERRE_WARTEN_S = 10.0
+SPERRE_ALT_S = 30.0
+OHNE_SPERRE = ('', '')
 
 
 def _sperre_holen(pfad):
+    """(Sperrdatei, Marke); OHNE_SPERRE, wenn keine Sperre möglich ist; None nach Ablauf der Wartezeit."""
     import time
+    import uuid
     if not pfad:
-        return None
+        return OHNE_SPERRE
     sperre = pfad + '.lock'
+    marke = '%d-%s' % (os.getpid(), uuid.uuid4().hex)
     ende = time.time() + SPERRE_WARTEN_S
     while True:
         try:
             fd = os.open(sperre, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(fd, str(os.getpid()).encode('ascii'))
-            os.close(fd)
-            return sperre
+            try:
+                os.write(fd, marke.encode('ascii'))
+            finally:
+                os.close(fd)
+            return (sperre, marke)
         except FileExistsError:
             try:
                 if time.time() - os.path.getmtime(sperre) > SPERRE_ALT_S:
-                    os.remove(sperre)
+                    # Übernahme über Umbenennen: nur ein Lauf bekommt die Datei, der andere wartet weiter.
+                    weg = sperre + '.alt-' + marke
+                    os.replace(sperre, weg)
+                    os.remove(weg)
                     continue
             except OSError:
                 pass
@@ -696,13 +709,24 @@ def _sperre_holen(pfad):
                 return None
             time.sleep(0.03)
         except Exception:
-            return None
+            return OHNE_SPERRE
 
 
-def _sperre_freigeben(sperre):
-    if sperre:
+def _sperre_eigen(s):
+    """Gehört die Sperre noch diesem Lauf? Ohne Sperre (OHNE_SPERRE) immer ja."""
+    if s == OHNE_SPERRE:
+        return True
+    try:
+        with open(s[0], encoding='ascii') as fh:
+            return fh.read() == s[1]
+    except Exception:
+        return False
+
+
+def _sperre_freigeben(s):
+    if s and s != OHNE_SPERRE and _sperre_eigen(s):
         try:
-            os.remove(sperre)
+            os.remove(s[0])
         except OSError:
             pass
 
@@ -737,8 +761,10 @@ def main():
     except Exception:
         state_file = None
     sperre = _sperre_holen(state_file)
+    if sperre is None:
+        return 0
     try:
-        msg = _lauf(data, state_file, transcript_path, ereignis)
+        msg = _lauf(data, state_file, transcript_path, ereignis, sperre)
     finally:
         _sperre_freigeben(sperre)
     if msg:
@@ -747,7 +773,7 @@ def main():
     return 0
 
 
-def _lauf(data, state_file, transcript_path, ereignis):
+def _lauf(data, state_file, transcript_path, ereignis, sperre=OHNE_SPERRE):
     """Ein Lauf unter der Sperre: State lesen, entscheiden, State schreiben. Liefert den Text oder ''."""
     st = {}
     try:
@@ -771,9 +797,6 @@ def _lauf(data, state_file, transcript_path, ereignis):
     # Messwert, mit allen ausgegebenen Meldungsarten. Einstieg und Elternprozess unterscheiden einen
     # zweiten Prozess mit derselben Sitzungs-ID.
     lauf = {'pct': None, 'gemeldet': []}
-    # Ab hier führt diese Fassung den State: eine spätere 50 (etwa nach einer Verdichtung von 62
-    # auf 59 %) ist dann keine Altlast mehr.
-    st['weich50'] = True
 
     def state_schreiben():
         try:
@@ -785,7 +808,8 @@ def _lauf(data, state_file, transcript_path, ereignis):
             st['verlauf'] = verlauf[-VERLAUF_MAX:]
         except Exception:
             pass
-        if not state_file:
+        # Wurde die Sperre inzwischen übernommen, ist dieser Lauf überholt und schreibt nicht.
+        if not state_file or not _sperre_eigen(sperre):
             return
         try:
             neu = state_file + '.%d.neu' % os.getpid()
@@ -839,6 +863,9 @@ def _lauf(data, state_file, transcript_path, ereignis):
     window, herkunft = fenster_ableiten(modell)
     pct = tokens * 100 // window
     lauf['pct'] = pct
+    # Ab der ersten Messung führt diese Fassung den State: eine spätere 50 (etwa nach einer Verdichtung
+    # von 62 auf 59 %) ist dann keine Altlast mehr. Ein Lauf ohne Messwert setzt das nicht (Codex-Lauf 2).
+    st['weich50'] = True
 
     # Nach einer Verdichtung liegt die Füllung unter der gemeldeten Schwelle. Dann zählt nur,
     # was die heutige Füllung schon erreicht hat, sonst bliebe der nächste Anstieg auf 60 %
