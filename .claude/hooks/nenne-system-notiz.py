@@ -773,14 +773,22 @@ def selbstprobe():
         aus = p.stdout.decode('utf-8', errors='replace')
         fall('5d', 'Vorlage unter werkzeuge/hook-sync/templates/python/ eines Repos mit eigener '
                    'symptome.json: --kontrolle prüft die Datei dieses Repos (Pfad in der Ausgabe), '
-                   'nicht die des Klons',
-             (os.path.join(vorlagen_repo, 'system-notizen', 'symptome.json') in aus,
-              klon_notizen in aus), (True, False))
+                   'nicht die des Klons; die Prüfung lief (Exit 1 mit Befund wie 3b)',
+             (p.returncode, 'Signaturdatei mit' in aus, 'nicht übersetzbar' in aus,
+              os.path.join(vorlagen_repo, 'system-notizen', 'symptome.json') in aus,
+              klon_notizen in aus), (1, True, True, True, False))
+        hilfe = subprocess.run([sys.executable, '-B', os.path.abspath(__file__), '--help'],
+                               capture_output=True, timeout=60)
+        fall('3g', 'Hilfeaufruf --help: Exit 0 mit Gebrauchszeile',
+             (hilfe.returncode, b'usage' in hilfe.stdout), (0, True))
         fall('3e', 'unbekannter Schalter (der frühere Prüfschalter): Exit 2, nicht still 0',
              lauf(b'', zusatz=['--pr' + 'uefe', '--notizen', fixturnotizen])[0], 2)
-        fall('3f', '--kontrolle mit leerem --symptome und mit leerem --notizen: je Exit 2',
-             (lauf(b'', symptome='', zusatz=['--kontrolle', '--notizen', fixturnotizen])[0],
-              lauf(b'', symptome=notiz_fehlt, zusatz=['--kontrolle', '--notizen', ''])[0]), (2, 2))
+        leer_s = lauf(b'', symptome='', zusatz=['--kontrolle', '--notizen', fixturnotizen])
+        leer_n = lauf(b'', symptome=notiz_fehlt, zusatz=['--kontrolle', '--notizen', ''])
+        fall('3f', '--kontrolle mit leerem --symptome und mit leerem --notizen: je Exit 2 mit der '
+                   'Meldung über den leeren Pfad',
+             (leer_s[0], 'leerer Pfad' in leer_s[1], leer_n[0], 'leerer Pfad' in leer_n[1]),
+             (2, True, 2, True))
     finally:
         shutil.rmtree(arbeit, ignore_errors=True)
     return all(ergebnisse), len(ergebnisse)
@@ -800,7 +808,10 @@ def main(argumente):
         parser.add_argument('--notizen', default=None)
         parser.add_argument('--merkordner', default=None)
         arg = parser.parse_args(argumente)
-    except SystemExit:
+    except SystemExit as ende:
+        # Die Hilfe (-h, --help) endet regulär mit 0.
+        if ende.code in (0, None):
+            return 0
         # Unbekannter Schalter: Der Hook-Betrieb ruft nie mit Argumenten auf, ein Aufruf mit
         # Argumenten ist eine Prüfung und meldet sein Scheitern mit Exit 2 (Codex-Lauf
         # hinweis-hook-rollout, Befund 1: der frühere Prüfschalter endete sonst still mit 0).
@@ -817,6 +828,9 @@ def main(argumente):
             # Nur ein fehlender Schalter nimmt den Standard; ein leerer Pfad endet unten mit Exit 2.
             symptome = symptome if arg.symptome is None else arg.symptome
             notizen = notizen if arg.notizen is None else arg.notizen
+            if arg.symptome == '' or arg.notizen == '':
+                print('NICHT PRÜFBAR: leerer Pfad bei --symptome oder --notizen. Exit 2.')
+                return 2
             if not symptome or not notizen:
                 print('NICHT PRÜFBAR: keine Signaturdatei gefunden (eigenes Repo und '
                       'claudecode-Klon). Exit 2.')
