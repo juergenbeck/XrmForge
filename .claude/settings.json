@@ -128,6 +128,16 @@
             "timeout": 20
           }
         ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "command -v python3 >/dev/null 2>&1 && PYBIN=python3 || PYBIN=python; D=\"${CLAUDE_PROJECT_DIR:-.}\"; [ -f \"$D/.claude/hooks/nenne-system-notiz.py\" ] || D=\"$(git rev-parse --show-toplevel 2>/dev/null)\"; HOOK=\"$D/.claude/hooks/nenne-system-notiz.py\"; [ -f \"$HOOK\" ] || exit 0; export CLAUDE_PROJECT_DIR=\"$D\"; \"$PYBIN\" -B \"$HOOK\""
+          }
+        ]
       }
     ],
     "SessionStart": [
@@ -238,6 +248,18 @@
             "shell": "bash",
             "command": "command -v python3 >/dev/null 2>&1 && PYBIN=python3 || PYBIN=python; D=\"${CLAUDE_PROJECT_DIR:-.}\"; [ -f \"$D/.claude/hooks/sichere-komprimierung.py\" ] || D=\"$(git rev-parse --show-toplevel 2>/dev/null)\"; HOOK=\"$D/.claude/hooks/sichere-komprimierung.py\"; [ -f \"$HOOK\" ] || exit 0; export CLAUDE_PROJECT_DIR=\"$D\"; \"$PYBIN\" -B \"$HOOK\"",
             "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "command -v python3 >/dev/null 2>&1 && PYBIN=python3 || PYBIN=python; D=\"${CLAUDE_PROJECT_DIR:-.}\"; [ -f \"$D/.claude/hooks/nenne-system-notiz.py\" ] || D=\"$(git rev-parse --show-toplevel 2>/dev/null)\"; HOOK=\"$D/.claude/hooks/nenne-system-notiz.py\"; [ -f \"$HOOK\" ] || exit 0; export CLAUDE_PROJECT_DIR=\"$D\"; \"$PYBIN\" -B \"$HOOK\""
           }
         ]
       }
