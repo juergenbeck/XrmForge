@@ -32,7 +32,7 @@ mehrmals erscheinen); der Merkzettel liegt im Temp-Verzeichnis des Rechners.
 
 Aufrufe:
   (ohne Schalter)   Hook-Betrieb: Eingabe als JSON auf der Standardeingabe.
-  --kontrolle          prüft die Signaturdatei: jede Notiz vorhanden, jedes Muster übersetzbar.
+  --kontrolle       prüft die Signaturdatei: jede Notiz vorhanden, jedes Muster übersetzbar.
                     Exit 0 sauber, 1 Abweichung, 2 konnte nicht prüfen (Datei fehlt, kein JSON).
   --selbstprobe     Fälle an der Fixtur, Sollwerte von Hand. Exit 0 bestanden, 1 Abweichung,
                     2 konnte nicht prüfen. Berührt weder die echte symptome.json noch echte
@@ -466,8 +466,8 @@ def selbstprobe():
     Jeder Fall startet `python -B <diese datei> --symptome <fixtur> --merkordner <temporär>` und
     gibt ihm die Eingabe als Bytes auf die Standardeingabe; geprüft werden Exitcode und
     Standardausgabe des echten Aufrufs. Die Sollwerte stehen hier von Hand: Sie sind an den
-    Mustern in fixtur/symptome-probe.json und an den Texten in fixtur/eingaben.json abgelesen
-    (siehe fixtur/LIESMICH.md), nicht mit diesem Werkzeug erzeugt.
+    Mustern in symptome-probe.json und an den Texten in eingaben.json der Fixtur abgelesen
+    (werkzeuge/hook-sync/fixturen/nenne-system-notiz/, dort LIESMICH.md), nicht mit diesem Werkzeug erzeugt.
     """
     import shutil
     import subprocess
