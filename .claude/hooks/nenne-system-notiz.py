@@ -57,7 +57,18 @@ import re
 import sys
 
 HIER = os.path.dirname(os.path.abspath(__file__))
-REPO = os.path.abspath(os.path.join(HIER, '..', '..'))
+
+
+def repo_wurzel(ordner):
+    """Repo-Wurzel zum Ort dieser Datei: die Vorlage liegt unter
+    `werkzeuge/hook-sync/templates/python/`, die ausgerollte Kopie unter `.claude/hooks/`."""
+    teile = os.path.normpath(ordner).split(os.sep)
+    if [t.lower() for t in teile[-4:]] == ['werkzeuge', 'hook-sync', 'templates', 'python']:
+        return os.path.abspath(os.path.join(ordner, '..', '..', '..', '..'))
+    return os.path.abspath(os.path.join(ordner, '..', '..'))
+
+
+REPO = repo_wurzel(HIER)
 EIGENE_SYMPTOME = os.path.join(REPO, 'system-notizen', 'symptome.json')
 TEIL_FIXTUR = ('werkzeuge', 'hook-sync', 'fixturen', 'nenne-system-notiz')
 
@@ -332,7 +343,8 @@ def hinweistext(signaturen, ort=None):
         'Je Sitzung wird jedes Fehlerbild nur einmal genannt.',
     ]
     if ort:
-        zeilen.append('Die genannten Notizen liegen im claudecode-Klon unter %s/ (dort lesen).' % ort)
+        zeilen.append('Die genannten Notizen liegen im claudecode-Klon unter %s/ (dort lesen); '
+                      'relative Pfade in Hinweis und Notiz gelten von dessen Wurzel aus.' % ort)
     return '\n'.join(zeilen)
 
 
@@ -436,8 +448,9 @@ def kontrolliere(symptome, notizen):
         print('Signaturdatei mit %d Befund(en) in %d Einträgen: %s. Exit 1.'
               % (len(befunde), len(liste), symptome))
         return 1
-    print('Signaturdatei sauber: %d Einträge, davon %d nur am Befehlstext; jede Notiz vorhanden, '
-          'jedes Muster übersetzbar. Exit 0.' % (len(liste), nur_befehl))
+    print('Signaturdatei sauber: %s, %d Einträge, davon %d nur am Befehlstext; jede Notiz '
+          'vorhanden unter %s, jedes Muster übersetzbar. Exit 0.'
+          % (symptome, len(liste), nur_befehl, notizen))
     return 0
 
 
@@ -703,6 +716,16 @@ def selbstprobe():
         fremd = kopie(os.path.join(arbeit, 'fremd'))
         eigen = kopie(os.path.join(arbeit, 'eigen'))
         ablegen(os.path.join(arbeit, 'eigen', 'system-notizen'))
+        # Das eigene Repo führt p-ausgabe auf eine andere Notiz: 5c erkennt so die Quelle.
+        eigene_datei = os.path.join(arbeit, 'eigen', 'system-notizen', 'symptome.json')
+        with open(eigene_datei, encoding='utf-8') as datei:
+            eigene = json.load(datei)
+        for eintrag in (eigene if isinstance(eigene, list) else eigene['signaturen']):
+            if eintrag.get('kennung') == 'p-ausgabe':
+                eintrag['notiz'] = 'probe-dublette.md'
+                eintrag['weitere_notizen'] = []
+        with open(eigene_datei, 'w', encoding='utf-8') as datei:
+            json.dump(eigene, datei, ensure_ascii=False)
         merk_klon = os.path.join(arbeit, 'merkzettel-klon')
 
         def lauf_kopie(skript, heim, roh):
@@ -718,23 +741,46 @@ def selbstprobe():
             except Exception:
                 kontext = ''
             notizen = sorted(set(re.findall(r'^  system-notizen/(\S+)$', kontext, re.M)))
-            ortszeilen = [z for z in kontext.split('\n') if 'claudecode-Klon' in z]
-            return p.returncode, notizen, ortszeilen, aus
+            zeilen = kontext.split('\n')
+            ortszeilen = [z for z in zeilen if 'claudecode-Klon' in z]
+            return p.returncode, notizen, ortszeilen, aus, zeilen[:1], zeilen[-1:]
 
-        ort_soll = 'Die genannten Notizen liegen im claudecode-Klon unter %s/ (dort lesen).' \
-            % klon_notizen.replace('\\', '/')
+        ort_soll = ('Die genannten Notizen liegen im claudecode-Klon unter %s/ (dort lesen); '
+                    'relative Pfade in Hinweis und Notiz gelten von dessen Wurzel aus.'
+                    % klon_notizen.replace('\\', '/'))
         r = lauf_kopie(fremd, heim_mit, eingabe('ausgabe-bekannt', 'k1'))
         fall('5a', 'Kopie in einem Repo ohne system-notizen/, Klon unter ~/source/repo/claudecode: '
                    'genannt, die Kennzeile unverändert, am Ende die Ortszeile mit dem Klonpfad',
-             (r[0], r[1], r[2], 'SYSTEM-NOTIZ zum Fehlerbild dieses Aufrufs (Hook '
-                                'nenne-system-notiz)' in r[3]),
-             (0, [A], [ort_soll], True))
+             (r[0], r[1], r[2], r[4], r[5]),
+             (0, [A], [ort_soll],
+              ['SYSTEM-NOTIZ zum Fehlerbild dieses Aufrufs (Hook nenne-system-notiz)'], [ort_soll]))
         r = lauf_kopie(fremd, heim_leer, eingabe('ausgabe-bekannt', 'k2'))
         fall('5b', 'Kopie in einem Repo ohne system-notizen/ und ohne auffindbaren Klon: Exit 0, '
                    'leere Ausgabe', (r[0], r[3]), (0, ''))
         r = lauf_kopie(eigen, heim_mit, eingabe('ausgabe-bekannt', 'k3'))
         fall('5c', 'Kopie in einem Repo mit eigener symptome.json (auch ein Klon wäre da): '
-                   'genannt, ohne Ortszeile', (r[0], r[1], r[2]), (0, [A], []))
+                   'genannt wird die Notiz der eigenen Signaturdatei, ohne Ortszeile',
+             (r[0], r[1], r[2]), (0, ['probe-dublette.md'], []))
+        # Vorlagenort: die Wurzel liegt vier Ebenen über templates/python, nicht zwei.
+        vorlagen_repo = os.path.join(arbeit, 'vorlagen-repo')
+        ablegen(os.path.join(vorlagen_repo, 'system-notizen'))
+        vorlage_ziel = os.path.join(vorlagen_repo, 'werkzeuge', 'hook-sync', 'templates', 'python')
+        os.makedirs(vorlage_ziel, exist_ok=True)
+        vorlage = os.path.join(vorlage_ziel, 'nenne-system-notiz.py')
+        shutil.copyfile(os.path.abspath(__file__), vorlage)
+        p = subprocess.run([sys.executable, '-B', vorlage, '--kontrolle'], capture_output=True,
+                           timeout=60, env=dict(os.environ, HOME=heim_mit, USERPROFILE=heim_mit))
+        aus = p.stdout.decode('utf-8', errors='replace')
+        fall('5d', 'Vorlage unter werkzeuge/hook-sync/templates/python/ eines Repos mit eigener '
+                   'symptome.json: --kontrolle prüft die Datei dieses Repos (Pfad in der Ausgabe), '
+                   'nicht die des Klons',
+             (os.path.join(vorlagen_repo, 'system-notizen', 'symptome.json') in aus,
+              klon_notizen in aus), (True, False))
+        fall('3e', 'unbekannter Schalter (der frühere Prüfschalter): Exit 2, nicht still 0',
+             lauf(b'', zusatz=['--pr' + 'uefe', '--notizen', fixturnotizen])[0], 2)
+        fall('3f', '--kontrolle mit leerem --symptome und mit leerem --notizen: je Exit 2',
+             (lauf(b'', symptome='', zusatz=['--kontrolle', '--notizen', fixturnotizen])[0],
+              lauf(b'', symptome=notiz_fehlt, zusatz=['--kontrolle', '--notizen', ''])[0]), (2, 2))
     finally:
         shutil.rmtree(arbeit, ignore_errors=True)
     return all(ergebnisse), len(ergebnisse)
@@ -755,8 +801,10 @@ def main(argumente):
         parser.add_argument('--merkordner', default=None)
         arg = parser.parse_args(argumente)
     except SystemExit:
-        # Unbekannter Schalter: im Zweifel ist es der Hook-Betrieb, und der endet still.
-        return 0 if not ({'--selbstprobe', '--kontrolle'} & set(argumente)) else 2
+        # Unbekannter Schalter: Der Hook-Betrieb ruft nie mit Argumenten auf, ein Aufruf mit
+        # Argumenten ist eine Prüfung und meldet sein Scheitern mit Exit 2 (Codex-Lauf
+        # hinweis-hook-rollout, Befund 1: der frühere Prüfschalter endete sonst still mit 0).
+        return 2
     if not (arg.selbstprobe or arg.kontrolle):
         return hook(arg.symptome, arg.merkordner)
     try:
@@ -766,8 +814,9 @@ def main(argumente):
     if arg.kontrolle:
         try:
             symptome, notizen, _ = notizquelle()
-            symptome = arg.symptome or symptome
-            notizen = arg.notizen or notizen
+            # Nur ein fehlender Schalter nimmt den Standard; ein leerer Pfad endet unten mit Exit 2.
+            symptome = symptome if arg.symptome is None else arg.symptome
+            notizen = notizen if arg.notizen is None else arg.notizen
             if not symptome or not notizen:
                 print('NICHT PRÜFBAR: keine Signaturdatei gefunden (eigenes Repo und '
                       'claudecode-Klon). Exit 2.')
@@ -800,5 +849,5 @@ if __name__ == '__main__':
         _code = main(_argumente)
     except BaseException:
         # Im Hook-Betrieb darf nichts nach außen dringen; die Prüfschalter melden Versagen als 2.
-        _code = 2 if ({'--selbstprobe', '--kontrolle'} & set(_argumente)) else 0
+        _code = 2 if _argumente else 0
     sys.exit(_code)
