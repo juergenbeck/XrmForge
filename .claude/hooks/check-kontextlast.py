@@ -27,6 +27,10 @@ Token-Zahl, die unabhängig vom angenommenen Fenster korrekt ist.
 State-File pro Session, damit dieselbe Schwelle nicht mehrfach feuert.
 fail-open: jeder Fehler -> Exit 0.
 
+Der Hook begrenzt seine Lebensdauer selbst: Ein Wächter-Thread beendet ihn nach ZEITGRENZE_S
+ohne Ausgabe, und das Transcript wird von hinten in Blöcken gelesen statt am Stück. Anlass waren
+124 verwaiste Hook-Prozesse am 09.12.2026 (ADR-2026-12-09-154815 im Repo claudecode).
+
 Zusätzlich zu den Prozentschwellen gibt es eine absolute Schwelle für die
 Leerlauf-Komprimierung: Ist sie aktiv, komprimiert Claude Code eine Sitzung, die etwa eine
 Stunde ruht, sobald ihr Kontext deren Schwelle erreicht (Default 200.000 Token), bei einem
@@ -67,9 +71,14 @@ ERINNERUNG_AB = 60
 ERINNERUNG_WERKZEUGAUFRUFE = 10
 ERINNERUNG_SCHRITT = 5
 VERLAUF_MAX = 40
-# Gelesen wird nur das Ende des Transcripts; der jüngste usage-Eintrag steht dort. Erst wenn
-# dieser Ausschnitt keinen trägt, wird die ganze Datei gelesen (ADR-2026-11-07-190610).
+# Gelesen wird von hinten in Blöcken dieser Größe, bis der jüngste usage-Eintrag gefunden ist
+# (ADR-2026-11-07-190610, Blocklesen seit ADR-2026-12-09-154815).
 LESE_ENDE_BYTES = 4 * 1024 * 1024
+# Eigene Zeitgrenze: Nach so vielen Sekunden beendet ein Wächter-Thread den Prozess ohne Ausgabe,
+# gleich wo er wartet (stdin ohne Ende, Lesen unter Plattenlast). Liegt mit Abstand unter dem
+# PostToolUse-Timeout von 20 s. Anlass: 124 verwaiste Hook-Prozesse am 09.12.2026 auf MAIN-PC
+# (ADR-2026-12-09-154815 im Repo claudecode).
+ZEITGRENZE_S = 12.0
 # Default-Schwelle und Untergrenze der Leerlauf-Komprimierung laut Doku settings-reference,
 # Abschnitt idleCompaction (gelesen am 29.10.2026).
 LEERLAUF_DEFAULT = 200000
@@ -107,20 +116,24 @@ def fenster_aus_modell(modell):
     return None
 
 
-def _zeilen(transcript_path, nur_ende):
-    """Zeilen des Transcripts; bei nur_ende nur die der letzten LESE_ENDE_BYTES."""
+def _zeilen_rueckwaerts(transcript_path):
+    """Zeilen des Transcripts, jüngste zuerst, gelesen in Blöcken zu LESE_ENDE_BYTES von hinten.
+
+    Höchstens ein Block plus eine angefangene Zeile liegt im Speicher, und die Suche endet am
+    ersten Treffer (ADR-2026-12-09-154815 im Repo claudecode)."""
     with open(transcript_path, 'rb') as fh:
-        if nur_ende:
-            fh.seek(0, os.SEEK_END)
-            size = fh.tell()
-            if size > LESE_ENDE_BYTES:
-                fh.seek(size - LESE_ENDE_BYTES)
-                daten = fh.read()
-                # Die erste Zeile ist angeschnitten und wird verworfen.
-                daten = daten.split(b'\n', 1)[1] if b'\n' in daten else b''
-                return daten.decode('utf-8', errors='replace').split('\n')
-            fh.seek(0)
-        return fh.read().decode('utf-8', errors='replace').split('\n')
+        fh.seek(0, os.SEEK_END)
+        pos = fh.tell()
+        rest = b''
+        while pos > 0:
+            n = min(LESE_ENDE_BYTES, pos)
+            pos -= n
+            fh.seek(pos)
+            teile = (fh.read(n) + rest).split(b'\n')
+            # Die erste Zeile eines Blocks ist angeschnitten, außer am Dateianfang.
+            rest = teile.pop(0) if pos > 0 else b''
+            for zeile in reversed(teile):
+                yield zeile.decode('utf-8', errors='replace')
 
 
 def kontext_tokens(transcript_path):
@@ -133,21 +146,21 @@ def kontext_stand(transcript_path):
     """Jüngster usage-Eintrag: (Token, Modell, Zeitstempel)."""
     if not transcript_path or not os.path.isfile(transcript_path):
         return None, None, None
-    for nur_ende in (True, False):
-        try:
-            lines = _zeilen(transcript_path, nur_ende)
-        except Exception:
-            return None, None, None
-        ergebnis = _juengster_usage(lines)
-        if ergebnis[0]:
-            return ergebnis
-        if nur_ende and os.path.getsize(transcript_path) <= LESE_ENDE_BYTES:
-            break
-    return None, None, None
+    zeilen = _zeilen_rueckwaerts(transcript_path)
+    try:
+        return _juengster_usage_aus(zeilen)
+    except Exception:
+        return None, None, None
+    finally:
+        zeilen.close()
 
 
 def _juengster_usage(lines):
-    for line in reversed(lines):
+    return _juengster_usage_aus(reversed(lines))
+
+
+def _juengster_usage_aus(zeilen_juengste_zuerst):
+    for line in zeilen_juengste_zuerst:
         line = line.strip()
         if not line or '"usage"' not in line:
             continue
@@ -941,8 +954,25 @@ def _lauf(data, state_file, transcript_path, ereignis, sperre=OHNE_SPERRE):
     return '\n\n'.join(teile)
 
 
-if __name__ == '__main__':
+def starte_zeitgrenze(sekunden=None):
+    """Wächter: beendet den Prozess nach ZEITGRENZE_S hart mit Exit 0 (ADR-2026-12-09-154815)."""
+    import threading
+    w = threading.Timer(ZEITGRENZE_S if sekunden is None else sekunden, os._exit, args=(0,))
+    w.daemon = True
+    w.start()
+    return w
+
+
+def hook_lauf():
+    try:
+        starte_zeitgrenze()
+    except Exception:
+        pass
     try:
         sys.exit(main())
     except Exception:
         sys.exit(0)
+
+
+if __name__ == '__main__':
+    hook_lauf()
