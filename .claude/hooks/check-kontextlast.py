@@ -124,14 +124,27 @@ def _zeilen_rueckwaerts(transcript_path):
     with open(transcript_path, 'rb') as fh:
         fh.seek(0, os.SEEK_END)
         pos = fh.tell()
-        rest = b''
+        # Bruchstücke der angeschnittenen Zeile, jüngstes zuerst (also gegen die Dateireihenfolge);
+        # zusammengesetzt wird erst an ihrer Grenze und nur einmal, damit lange Zeilen nicht je Block
+        # neu kopiert werden.
+        rest = []
         while pos > 0:
             n = min(LESE_ENDE_BYTES, pos)
             pos -= n
             fh.seek(pos)
-            teile = (fh.read(n) + rest).split(b'\n')
-            # Die erste Zeile eines Blocks ist angeschnitten, außer am Dateianfang.
-            rest = teile.pop(0) if pos > 0 else b''
+            block = fh.read(n)
+            if pos > 0:
+                # Die erste Zeile eines Blocks ist angeschnitten, außer am Dateianfang.
+                i = block.find(b'\n')
+                if i < 0:
+                    rest.append(block)
+                    continue
+                kopf, block = block[:i], block[i + 1:]
+            else:
+                kopf = None
+            teile = block.split(b'\n')
+            teile[-1] = b''.join([teile[-1]] + rest[::-1])
+            rest = [kopf] if kopf is not None else []
             for zeile in reversed(teile):
                 yield zeile.decode('utf-8', errors='replace')
 
@@ -966,8 +979,9 @@ def starte_zeitgrenze(sekunden=None):
 def hook_lauf():
     try:
         starte_zeitgrenze()
-    except Exception:
-        pass
+    except BaseException:
+        # Ohne Wächter kein Lauf: sonst könnte der Hook doch wieder ohne Frist warten.
+        os._exit(0)
     try:
         sys.exit(main())
     except Exception:
