@@ -58,7 +58,7 @@ PERSIST_PATH_RE = re.compile(r'"file_path":\s*"[^"]*(docs|skills|memory)', re.IG
 
 # Ein Prompt, der mit "alles gut" beginnt, ist unabhängig von der Länge ein Checkpoint, auch der
 # automatische Checkpoint der Mod kontext-wache (mit oder ohne Engine-Präfix); ein Präfix eines
-# anderen Plugins zählt nicht. Dieselbe Erkennung wie istCheckpoint der Mod (ADR-2026-12-10-084103
+# anderen Plugins zählt nicht. Dieselbe Anfangserkennung wie istCheckpoint der Mod (ADR-2026-12-10-084103
 # im Repo claudecode).
 _CHECKPOINT_ANFANG = re.compile(
     r'^\s*(?:The kontext-wache plugin sent a message:\s*)?alles\s+gut(?![^\W_])', re.IGNORECASE)
@@ -135,7 +135,7 @@ def main():
 
     # --- Auslöser 2: "Alles gut"-Checkpoint (Stand sichern) ---
     # Bewusst nicht pro Session gegated: jeder Marker ist ein eigener Checkpoint.
-    # Nur bei kurzem, eigenständigem Prompt (getrimmt <= 50 Zeichen).
+    # "alles gut" an beliebiger Stelle nur bei kurzem Prompt (getrimmt <= 50 Zeichen).
     prompt_trim = prompt_text.strip() if prompt_text else ''
     if _CHECKPOINT_ANFANG.match(prompt_trim) or (len(prompt_trim) <= 50 and ALLES_GUT_RE.search(prompt_trim)):
         msg = (
