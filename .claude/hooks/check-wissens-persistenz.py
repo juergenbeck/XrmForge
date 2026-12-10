@@ -56,6 +56,14 @@ PERSIST_NAME_RE = re.compile(r'"name":\s*"(Write|Edit)"', re.IGNORECASE)
 PERSIST_PATH_RE = re.compile(r'"file_path":\s*"[^"]*(docs|skills|memory)', re.IGNORECASE)
 
 
+# Ein Prompt, der mit "alles gut" beginnt, ist unabhängig von der Länge ein Checkpoint, auch der
+# automatische Checkpoint der Mod kontext-wache (mit oder ohne Engine-Präfix); ein Präfix eines
+# anderen Plugins zählt nicht. Dieselbe Erkennung wie istCheckpoint der Mod (ADR-2026-12-10-084103
+# im Repo claudecode).
+_CHECKPOINT_ANFANG = re.compile(
+    r'^\s*(?:The kontext-wache plugin sent a message:\s*)?alles\s+gut(?![^\W_])', re.IGNORECASE)
+
+
 def emit(msg):
     print(json.dumps({'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit',
                                              'additionalContext': msg}}, ensure_ascii=False))
@@ -129,7 +137,7 @@ def main():
     # Bewusst nicht pro Session gegated: jeder Marker ist ein eigener Checkpoint.
     # Nur bei kurzem, eigenständigem Prompt (getrimmt <= 50 Zeichen).
     prompt_trim = prompt_text.strip() if prompt_text else ''
-    if len(prompt_trim) <= 50 and ALLES_GUT_RE.search(prompt_trim):
+    if _CHECKPOINT_ANFANG.match(prompt_trim) or (len(prompt_trim) <= 50 and ALLES_GUT_RE.search(prompt_trim)):
         msg = (
             "CHECKPOINT \"Alles gut\" (Hook check-wissens-persistenz)\n\n"
             "\"Alles gut\" ist ein Sicherungspunkt, kein Sessionende. Vier Pflicht-Schritte jetzt:\n\n"
