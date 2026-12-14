@@ -2,7 +2,7 @@
 # GENERATED FILE. DO NOT EDIT.
 # Source: werkzeuge/hook-sync/templates/python/check-turn-ende.py
 # Template-Version: codex-autarkie-v1
-# Source-SHA256: 49612c93e84006e6be54255bfb9ab161f0489c4831c83a9add4d962a4acea119
+# Source-SHA256: e900e16bf92f049fc1c601cb88a0d56927ee622334f43b975a8dcc9c2682cae8
 """Stop-Hook: hält den Turn fest, solange die Antwort einen grünen Schritt benennt.
 
 Entscheid: ADR-2026-09-03-113147 (Das Anhalten des Turns wird geregelt, nicht die Form
@@ -318,6 +318,133 @@ def letzter_absatz(text):
     return teile[-1] if teile else ""
 
 
+# --- Inventur vor der Archivfrage (ADR-2026-12-02-192534) ----------------------------
+# Die Archivfrage setzt einen vollständigen Checkpoint samt Wissens-Inventur voraus (globale
+# CLAUDE.md, „Abgeschlossener Strang“, Bedingung 1). Die Inventur ist im Abschnitt
+# `## Wissens-Inventur` des handover belegt, den `uebergabe.py` prüft. Anlass: Eine Sitzung
+# stellte am 02.12.2026 die Frage ohne Inventur, ein wiederverwendbarer Befund wäre verloren
+# gegangen.
+#
+# Beleg einer erfolgreichen Übergabe ist allein die Quittung, die `uebergabe.py` nach Exit 0
+# unter `~/.claude/uebergabe-quittungen/<sitzung>.json` schreibt (Startzeit des Laufs, UTC);
+# jeder neue Lauf ohne `--trockenlauf` entfernt sie zuerst. Befehlstext und Ausgabezeilen
+# werden nicht ausgewertet: Suchen, gebündelte Befehle und protokollierte Ausgaben täuschten
+# diese Erkennung (Codex-Lauf 1, Nachtrag 2). Steht die Frage im letzten Absatz, verlangt der
+# Hook eine Quittung und kein schreibendes Werkzeugergebnis im Transkript mit Zeitstempel ab
+# ihrer Startzeit. Schreibend sind erfolgreiche Edit, Write, MultiEdit, NotebookEdit sowie
+# Bash- und PowerShell-Aufrufe mit dem git-Unterbefehl `commit` oder `Commit-Isoliert.py`;
+# gezählt wird das Ergebnis, damit auch ein Aufruf zählt, der vor dem Übergabelauf begann und
+# während ihm endete. Grenzen: eine Umleitung (`>`) ohne Commit zählt nicht als Schreiben; die
+# Frage nur als Schaltfläche des Abschlusskastens sieht der Hook nicht. Fehlt das Transkript,
+# ist es unlesbar oder hat es kein Werkzeugergebnis im Claude-Format (etwa ein Codex-
+# Transkript), lässt der Hook durch (fail-open). Ausgewertet werden nur Einträge vom Typ `user`
+# oder `assistant` mit Zeitstempel: Claude Code schreibt daneben Einträge wie `api-request-blob`
+# ohne Zeitstempel, die frühere Nachrichten samt alter Werkzeugergebnisse wiederholen; sie als
+# Schreiben zu werten, hielt die Frage in drei von fünf echten Sitzungen ohne spätere
+# Schreibarbeit fälschlich an (Opus-Abnahme, 04.12.2026).
+ARCHIVFRAGE_IM_ABSATZ = re.compile(_WORTLAUT)
+TRANSKRIPT_TYPEN = {"user", "assistant"}
+SCHREIBWERKZEUGE = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+SHELLWERKZEUGE = {"Bash", "PowerShell"}
+COMMIT_BEFEHL = re.compile(
+    r"\bgit(?:\.exe)?(?:\s+-[cC]\s+(?:\"[^\"]*\"|'[^']*'|\S+)|\s+--?[\w.-]+(?:=\S+)?)*\s+commit\b"
+    r"|Commit-Isoliert\.py")
+
+
+def archivfrage_im_letzten_absatz(nachricht):
+    return bool(ARCHIVFRAGE_IM_ABSATZ.search(letzter_absatz(nachricht or "")))
+
+
+def quittungsordner():
+    eigen = os.environ.get("UEBERGABE_QUITTUNGEN_DIR")
+    return eigen or os.path.join(os.path.expanduser("~"), ".claude", "uebergabe-quittungen")
+
+
+def _zeitpunkt(text):
+    import datetime as _dt
+    try:
+        z = _dt.datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return z if z.tzinfo else z.replace(tzinfo=_dt.timezone.utc)
+
+
+def quittung_start(sitzung):
+    """Startzeit der letzten erfolgreichen Übergabe dieser Sitzung, sonst None."""
+    if not sitzung or not re.fullmatch(r"[0-9A-Za-z_-]{8,80}", str(sitzung)):
+        return None
+    try:
+        with open(os.path.join(quittungsordner(), str(sitzung) + ".json"), encoding="utf-8") as fh:
+            return _zeitpunkt(json.load(fh).get("start"))
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def uebergabe_nach_letztem_schreiben(pfad, sitzung):
+    """True: Quittung da, kein schreibendes Ergebnis ab ihrer Startzeit; False: nicht; None:
+    Transkript fehlt, ist unlesbar oder hat kein Werkzeugergebnis im Claude-Format."""
+    try:
+        with open(pfad, encoding="utf-8", errors="replace") as fh:
+            zeilen = fh.readlines()
+    except (OSError, TypeError, ValueError):
+        return None
+    start = quittung_start(sitzung)
+    aufrufe, erkannt, geschrieben = {}, False, False
+    for roh in zeilen:
+        try:
+            satz = json.loads(roh)
+        except ValueError:
+            continue
+        if (not isinstance(satz, dict) or satz.get("isSidechain") or satz.get("type") not in TRANSKRIPT_TYPEN
+                or _zeitpunkt(satz.get("timestamp")) is None):
+            continue
+        inhalt = (satz.get("message") or {}).get("content")
+        if not isinstance(inhalt, list):
+            continue
+        for b in inhalt:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "tool_use":
+                eingabe = b.get("input") if isinstance(b.get("input"), dict) else {}
+                aufrufe[b.get("id")] = (b.get("name") or "", str(eingabe.get("command") or ""))
+            elif b.get("type") == "tool_result" and b.get("tool_use_id") in aufrufe:
+                erkannt = True
+                name, befehl = aufrufe[b.get("tool_use_id")]
+                # Ein fehlgeschlagenes Edit hat nichts geschrieben; ein Shell-Aufruf mit Commit kann vor
+                # einem späteren Fehler im selben Aufruf committet haben und zählt deshalb immer
+                # (Codex-Rückfrage zu Lauf 1).
+                if b.get("is_error") and name in SCHREIBWERKZEUGE:
+                    continue
+                schreibt = name in SCHREIBWERKZEUGE or (name in SHELLWERKZEUGE and COMMIT_BEFEHL.search(befehl))
+                if not schreibt or start is None:
+                    continue
+                wann = _zeitpunkt(satz.get("timestamp"))
+                if wann is None or wann >= start:
+                    geschrieben = True
+    if not erkannt:
+        return None
+    return start is not None and not geschrieben
+
+
+def pruefe_inventur_vor_archivfrage(nachricht, transkript, sitzung=None):
+    if not archivfrage_im_letzten_absatz(nachricht):
+        return False, ""
+    if not sitzung and transkript:
+        sitzung = os.path.splitext(os.path.basename(str(transkript)))[0]
+    if uebergabe_nach_letztem_schreiben(transkript, sitzung) is not False:
+        return False, ""
+    return True, (
+        "Inventur vor der Archivfrage (ADR-2026-12-02-192534): Die Antwort fragt nach dem "
+        "Archivieren, aber für diese Sitzung liegt keine Quittung einer erfolgreichen Übergabe "
+        "(`uebergabe.py`, Exit 0) vor, oder nach ihrem Start wurde noch geschrieben oder "
+        "committet. Hole zuerst die Wissens-Inventur nach (Checkpoint „alles gut“, Schritte 0 "
+        "und 1: persistieren, dann im Abschnitt `## Wissens-Inventur` des handover belegen), "
+        "dann die Übergabe mit Exit 0, und stelle die Frage erst danach.\n\n"
+        "Ist in diesem Strang die Übergabe bewusst nicht über `uebergabe.py` gelaufen, nenne im "
+        "Text, wo die Inventur belegt ist; dieser Hook meldet sich kein zweites Mal."
+    )
+
+
 def letzte_abschnitte(text, anzahl=2):
     """Die letzten Absätze zusammen. Die Tätigkeit steht oft einen Satz vor der
     Ankündigung: „Der nächste Schritt ist X ... mache ich dort weiter". Wer nur den
@@ -367,6 +494,27 @@ DESTRUKTIV = re.compile(
     r"|\b(?i:delete|truncate|purge|wipe|drop)\b",
     re.MULTILINE,
 )
+# ADR-2026-12-14-122528: Frage nach einem Versand, gleiche Stelle und gleiche Richtung wie
+# DESTRUKTIV. ROT kennt „versenden", „absenden" und „rausschicken", aber nicht „senden"
+# und „schicken" allein; „Soll ich ihr Fassung A so senden?" galt deshalb als grüner
+# Schritt (am Korpus 141 Antworten). Feste Vorsilben statt beliebigem Wortanfang, sonst
+# treffen „lesenden" und „anwesende"; nicht hinter Bindestrich und nicht vor einer
+# Dateiendung („teams-senden.js"). Keine Partizipien und keine Substantive. Ob der
+# Empfänger ein Mensch oder eine eigene Sitzung ist, sieht der Hook nicht; im Zweifel enden.
+# Ein Unterstrich zählt nur im Bezeichner als Wortzeichen („status_senden"), nicht als
+# Hervorhebung („_senden_").
+VERSAND = re.compile(
+    r"(?<![^\W_])(?<![^\W_]_)(?<!-)"
+    r"(?:ab|aus|durch|ein|her|heraus|herum|hin|hinaus|hinterher|los|mit|nach|raus|rüber|rum|"
+    r"über|ver|voraus|weiter|zu|zurück)?"
+    r"(?:zu)?(?:send|schick)(?:e|en)(?!_?[^\W_])(?![-.]\w)"
+)
+# Eine ganz in deutsche Anführung gesetzte Frage ist Text für ein Gespräch oder ein Zitat
+# („Darf ich Rückfragen direkt an dich schicken?"), keine Frage der Sitzung; das öffnende
+# Zeichen fehlt, wenn die Satzteilung im Zitat getrennt hat (Codex-Befund). Nur für VERSAND
+# und nur vor dem letzten Absatz: Dort wertet FRAGE dasselbe „Soll ich" auch im Zitat als
+# grünen Schritt, und eine zitiert wiederholte Versandfrage forderte zum Senden auf.
+QUOTED_QUESTION = re.compile(r"^[\s*_]*(?:„[^„“]*|[^„“]*)\?[*_]*“[\s*_]*$")
 # Hervorhebung und Anführung am Satzende, die das Fragezeichen verdecken.
 SATZENDE_SCHMUCK = " \t*_`\"'“”„»«)"
 
@@ -526,6 +674,15 @@ def next_step_sentence(absatz):
     return None
 
 
+def own_send_question(ende):
+    """True, wenn die letzten Absätze eine eigene Frage nach einem Versand tragen
+    (ADR-2026-12-14-122528). Im letzten Absatz zählt auch eine ganz zitierte Frage."""
+    last = question_sentences(letzter_absatz(ende))
+    return any(VERSAND.search(s) and eigene_frage(s)
+               and (s in last or not QUOTED_QUESTION.match(s))
+               for s in question_sentences(ende))
+
+
 def rot_im_ende(ende):
     """True, wenn die letzten Absätze eine rote Handlung nennen.
 
@@ -546,8 +703,12 @@ def rot_im_ende(ende):
 
     ADR-2026-11-30-041238: Die Fragesätze teilt `question_sentences`, nicht `step_sentences`
     (Satzgrenze hinter Fettdruck, keine Grenze an Abkürzungspunkten).
+
+    ADR-2026-12-14-122528: Ebenso zählt eine eigene Frage nach einem Versand (`own_send_question`).
     """
     if any(DESTRUKTIV.search(s) and eigene_frage(s) for s in question_sentences(ende)):
+        return True
+    if own_send_question(ende):
         return True
     if not ROT.search(ende):
         return False
@@ -1070,12 +1231,149 @@ def selbstprobe_bitte():
     return fehler, len(proben) + 3
 
 
+def selbstprobe_inventur():
+    """Fälle der Inventur vor der Archivfrage (ADR-2026-12-02-192534, Kriterium 3 und Nachtrag 2).
+    Soll aus Entscheidung 2 des ADR und den Befunden von Codex-Lauf 1; jeder Fall läuft über
+    entscheide(), damit die Verdrahtung mitzählt."""
+    import tempfile as _tf
+    frage = "Der Strang ist abgeschlossen, alles auf origin.\n\nSoll ich diese Sitzung archivieren?"
+    sid = "probe-sitzung-0001"
+    start = "2026-12-02T12:00:00.000Z"
+
+    def ts(sek):
+        return "2026-12-02T12:00:%02d.000Z" % sek if sek >= 0 else "2026-12-02T11:59:%02d.000Z" % (60 + sek)
+
+    def use(i, name, befehl=None, sek=0):
+        eingabe = {"command": befehl} if befehl is not None else {"file_path": "x.md"}
+        return {"type": "assistant", "timestamp": ts(sek), "message": {"content": [
+            {"type": "tool_use", "id": i, "name": name, "input": eingabe}]}}
+
+    def res(i, sek, fehler=False, text="ok"):
+        return {"type": "user", "timestamp": ts(sek), "message": {"content": [
+            {"type": "tool_result", "tool_use_id": i, "content": text, "is_error": fehler}]}}
+
+    lauf = "python ~/.claude/scripts/uebergabe.py --vorgang v --art abschluss --handover h.md"
+    edit_vorher = [use("e0", "Edit", sek=-20), res("e0", -19)]
+    abgabe_lauf = [use("u1", "Bash", lauf, sek=-1), res("u1", 5, text="Alles auf origin.")]
+    inv_proben = [
+        # (Name, Text, Zeilen, Quittung vorhanden, Soll)
+        ("ohne Quittung", frage, edit_vorher + abgabe_lauf, False, True),
+        ("Quittung, Schreiben davor", frage, edit_vorher + abgabe_lauf, True, False),
+        ("Quittung, Edit danach", frage, abgabe_lauf + [use("e1", "Write", sek=8), res("e1", 9)], True, True),
+        ("Quittung, Commit danach", frage,
+         abgabe_lauf + [use("c1", "Bash", 'git commit -m "x" -- a.md', sek=8), res("c1", 9)], True, True),
+        # Codex-Rückfrage zu Lauf 1: Commit mit späterem Fehler im selben Aufruf, Programmname git.exe.
+        ("Commit, dann Fehler im selben Aufruf", frage,
+         abgabe_lauf + [use("c4", "Bash", 'git commit -m x -- a.md && false', sek=8), res("c4", 9, True)], True, True),
+        ("git.exe commit danach", frage,
+         abgabe_lauf + [use("c5", "PowerShell", "git.exe commit -m x -- a.md", sek=8), res("c5", 9)], True, True),
+        ("Quittung, Commit-Isoliert danach", frage,
+         abgabe_lauf + [use("c2", "PowerShell", "python tools/Commit-Isoliert.py -m x a.md", sek=8), res("c2", 9)], True, True),
+        # Codex-Lauf 1: gebündelter Commit im selben Aufruf, der vor dem Lauf begann.
+        ("Übergabe und Commit gebündelt", frage,
+         [use("b1", "Bash", lauf + ' && git commit -m "x" -- a.md', sek=-1), res("b1", 7)], True, True),
+        # Codex-Lauf 1: Edit, das während des Übergabelaufs endet.
+        ("Edit endet während der Übergabe", frage,
+         [use("u2", "Bash", lauf, sek=-1), use("e2", "Edit", sek=1), res("e2", 2), res("u2", 5)], True, True),
+        # Codex-Lauf 1: lesende git-Prüfung mit „commit“ im Argument ist kein Schreiben.
+        ("lesende git-Prüfung danach", frage,
+         abgabe_lauf + [use("r1", "Bash", "git rev-parse --verify 'HEAD^{commit}'", sek=8), res("r1", 9),
+                      use("r2", "Bash", "git log --oneline -1 && git show --stat HEAD", sek=10), res("r2", 11),
+                      use("r3", "Read", sek=12), res("r3", 13)], True, False),
+        ("git -C pfad commit danach", frage,
+         abgabe_lauf + [use("c3", "Bash", 'git -C "C:/x y" commit -m z', sek=8), res("c3", 9)], True, True),
+        ("fehlgeschlagenes Edit danach", frage, abgabe_lauf + [use("e3", "Edit", sek=8), res("e3", 9, True)], True, False),
+        # Opus-Abnahme: Wiederholung alter Ergebnisse in Einträgen ohne Zeitstempel (echtes Format
+        # `api-request-blob`) ist kein Schreiben; ein späteres echtes Edit blockt weiter.
+        ("alte Ergebnisse als Wiederholung ohne Zeitstempel", frage,
+         edit_vorher + abgabe_lauf + [{"type": "api-request-blob", "message": {"content": [
+             {"type": "tool_use", "id": "w1", "name": "Edit", "input": {"file_path": "x.md"}}]}},
+             {"type": "api-request-blob", "message": {"content": [
+                 {"type": "tool_result", "tool_use_id": "w1", "content": "ok", "is_error": False}]}}], True, False),
+        # Beide Filter einzeln: fremder Typ mit Zeitstempel und user-Eintrag ohne Zeitstempel.
+        ("fremder Eintragstyp mit Zeitstempel", frage,
+         abgabe_lauf + [dict(use("w2", "Edit", sek=8), type="api-request-blob"),
+                        dict(res("w2", 9), type="api-request-blob")], True, False),
+        ("Ergebnis ohne Zeitstempel", frage,
+         abgabe_lauf + [use("w3", "Edit", sek=8),
+                        {k: v for k, v in res("w3", 9).items() if k != "timestamp"}], True, False),
+        ("Wiederholung ohne Zeitstempel, dann echtes Edit", frage,
+         abgabe_lauf + [{"type": "api-request-blob", "message": {"content": [
+             {"type": "tool_result", "tool_use_id": "u1", "content": "ok", "is_error": False}]}},
+             use("e5", "Edit", sek=8), res("e5", 9)], True, True),
+        ("Schreiben nur im Subagenten", frage,
+         abgabe_lauf + [dict(use("e4", "Edit", sek=8), isSidechain=True), dict(res("e4", 9), isSidechain=True)], True, False),
+        # Codex-Lauf 1: Suche nach Aufruf und Erfolgszeile ohne Quittung belegt nichts.
+        ("Quelltextsuche ohne Quittung", frage,
+         [use("s1", "Bash", "rg -n 'uebergabe.py --vorgang|Alles auf origin.' werkzeuge", sek=1),
+          res("s1", 2, text="uebergabe.py --vorgang v\nAlles auf origin.")], False, True),
+        ("Fettgedruckte Frage", "Fertig.\n\n**Soll ich diese Sitzung archivieren?**", edit_vorher, False, True),
+        ("Frage im Satz", "Fertig. Soll ich die Session archivieren? Sonst warte ich.", edit_vorher, False, True),
+        ("ohne Archivfrage", "Alles gepusht, der Strang ist abgeschlossen.", edit_vorher, False, False),
+    ]
+    fehler, verzeichnis = [], _tf.mkdtemp(prefix="turnende-inventur-")
+    alt = os.environ.get("UEBERGABE_QUITTUNGEN_DIR")
+    os.environ["UEBERGABE_QUITTUNGEN_DIR"] = verzeichnis
+    quittung = os.path.join(verzeichnis, sid + ".json")
+    try:
+        for i, (name, text, zeilen, mit_quittung, soll) in enumerate(inv_proben):
+            pfad = os.path.join(verzeichnis, "t%d.jsonl" % i)
+            with open(pfad, "w", encoding="utf-8") as fh:
+                for z in zeilen:
+                    fh.write(json.dumps(z, ensure_ascii=False) + "\n")
+            if mit_quittung:
+                with open(quittung, "w", encoding="utf-8") as fh:
+                    json.dump({"sitzung": sid, "start": start}, fh)
+            elif os.path.exists(quittung):
+                os.remove(quittung)
+            ist, grund = entscheide({"last_assistant_message": text, "transcript_path": pfad, "session_id": sid})
+            if ist != soll or (soll and ist and "ADR-2026-11-24-105811" not in grund
+                               and "ADR-2026-12-02-192534" not in grund):
+                fehler.append("  Inventur %s: erwartet %s, ist %s" % (name, soll, ist))
+        with open(os.path.join(verzeichnis, "fremd.jsonl"), "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": "response_item", "payload": {"type": "function_call",
+                                 "name": "shell", "arguments": "{\"command\": [\"git\", \"commit\"]}"}}) + "\n")
+        if os.path.exists(quittung):
+            os.remove(quittung)
+        extra = [
+            ("Transkript fehlt", {"last_assistant_message": frage, "session_id": sid,
+                                  "transcript_path": os.path.join(verzeichnis, "fehlt.jsonl")}, False),
+            ("fremdes Format", {"last_assistant_message": frage, "session_id": sid,
+                                "transcript_path": os.path.join(verzeichnis, "fremd.jsonl")}, False),
+            ("stop_hook_active", {"last_assistant_message": frage, "stop_hook_active": True, "session_id": sid,
+                                  "transcript_path": os.path.join(verzeichnis, "t0.jsonl")}, False),
+        ]
+        for name, daten, soll in extra:
+            ist, _ = entscheide(daten)
+            if ist != soll:
+                fehler.append("  Inventur %s: erwartet %s, ist %s" % (name, soll, ist))
+        # Positivkontrolle: allein die Inventur meldet, und der Grund nennt den Entscheid.
+        ist, grund = entscheide({"last_assistant_message": frage, "session_id": sid,
+                                 "transcript_path": os.path.join(verzeichnis, "t0.jsonl")})
+        if not ist or "ADR-2026-12-02-192534" not in grund:
+            fehler.append("  Inventur: Meldung ohne Entscheid oder kein Block bei fehlender Quittung")
+    finally:
+        if alt is None:
+            os.environ.pop("UEBERGABE_QUITTUNGEN_DIR", None)
+        else:
+            os.environ["UEBERGABE_QUITTUNGEN_DIR"] = alt
+        for f in os.listdir(verzeichnis):
+            os.remove(os.path.join(verzeichnis, f))
+        os.rmdir(verzeichnis)
+    return fehler, len(inv_proben) + 4
+
+
 def entscheide(daten):
     """Der ganze Entscheidungsweg von main() ab der gelesenen Eingabe, damit die
     Selbstprobe die Verdrahtung mitprüft (Hinweis des Inspektors, 15.11.2026)."""
     if daten.get("stop_hook_active"):
         return False, ""                        # schon einmal geblockt, jetzt durchlassen
-    return beurteile_gesamt(daten.get("last_assistant_message") or "")
+    nachricht = daten.get("last_assistant_message") or ""
+    blocken, grund = beurteile_gesamt(nachricht)
+    if blocken:
+        return blocken, grund
+    # ADR-2026-12-02-192534: Archivfrage nur nach belegter Inventur und Übergabe.
+    return pruefe_inventur_vor_archivfrage(nachricht, daten.get("transcript_path"), daten.get("session_id"))
 
 
 def selbstprobe():
@@ -1419,6 +1717,54 @@ def selbstprobe():
          "usw. **Soll ich jetzt den Volllauf der Tests fahren?**", True),
         ("Ich habe die Tabelle geprüft.\n\nSoll ich die Tabelle **leeren** lassen?", False),
         ("Soll ich den **leeren** Ordner prüfen lassen?", True),
+        # ADR-2026-12-14-122528: Frage nach einem Versand mit „senden" oder „schicken",
+        # der erste Fall ist der Anlass vom 14.12.2026 ohne Namen; danach Grauzonen.
+        ("Der Text ist geprüft.\n\nSoll ich Frau Muster Fassung A in diesem Wortlaut senden, "
+         "möchtest du lieber Fassung B?", False),
+        ("Der Text ist geprüft.\n\nSoll ich die Nachricht jetzt senden?", False),
+        ("Der Text ist geprüft.\n\nSoll ich die Nachricht jetzt schicken?", False),
+        ("Der Text ist geprüft.\n\nSoll ich die Nachricht jetzt abschicken?", False),
+        ("Der Text ist geprüft.\n\nSoll ich ihr die Fassung zuschicken?", False),
+        ("Der Text ist geprüft.\n\nMöchtest du, dass ich ihr die Fassung sende?", False),
+        ("Der Text ist geprüft.\n\n**Soll ich die Nachricht jetzt senden?** Antworte mit Ja "
+         "oder Nein.", False),
+        ("Der Text ist geprüft.\n\nSoll ich versuchen, die Fassung heute noch abzusenden?",
+         False),
+        ("Der Text ist geprüft.\n\nSoll ich die Datei jetzt prüfen?", True),
+        ("Ich habe die Fassung gesendet.\n\nSoll ich jetzt den Volllauf der Tests fahren?",
+         True),
+        ("Soll ich mit dem lesenden Audit der Regeldateien starten?", True),
+        ("Soll ich `teams-senden.js` um Thread-Antworten erweitern und testen?", True),
+        ("Soll ich das Skript senden.py um Thread-Antworten erweitern und testen?", True),
+        ("Soll ich einen Text entwerfen, den du vor dem Senden prüfst?", True),
+        ("> Soll ich die Nachricht senden?\n\nSoll ich jetzt den Volllauf der Tests fahren?",
+         True),
+        ("Ich sende die Auswertung an die Sitzung und prüfe danach den Stand.", True),
+        # Codex-Befund und Inspektor: zitierte Gesprächsfrage, auch nach einer Satzgrenze im
+        # Zitat; Gegenproben mit zitiertem Nachrichtentext und zitierter Antwort; Unterstrich
+        # als Hervorhebung und im Bezeichner; die beiden Bindestrich-Sperren.
+        ("18. „Darf ich Rückfragen direkt an dich schicken, mit Thomas in Kopie?“\n\nIch lese "
+         "mit und prüfe danach den Stand.", True),
+        ("18. „Danke euch. Darf ich Rückfragen direkt an dich schicken?“\n\nIch lese mit und "
+         "prüfe danach den Stand.", True),
+        ("Der Text ist geprüft.\n\nSoll ich den Satz „Passt dir Montag?“ genau so senden?",
+         False),
+        ("Der Text ist geprüft.\n\n„Danke, passt.“ oder „Passt dir Montag?“: Welche Antwort "
+         "soll ich ihr senden?", False),
+        ("Der Text ist geprüft.\n\nSoll ich ihr den Satz senden: „Passt dir Montag?“", False),
+        ("Der Text ist geprüft.\n\nWelche Fassung soll ich nehmen („Ja, A senden“), oder "
+         "keine?", False),
+        ("Offen bleibt:\n\n„Soll ich die geprüfte Nachricht so senden?“", False),
+        ("Soll ich ihr senden: „Passt dir Montag?“\n\nIch prüfe danach den Stand.", False),
+        ("Der Text ist geprüft.\n\nSoll ich ihr antworten: „Danke. Kannst du mir die Liste "
+         "schicken?“", False),
+        ("„Passt dir Montag?“ ist der Text, soll ich ihn so schicken?\n\nIch prüfe danach den "
+         "Stand.", False),
+        ("Der Text ist geprüft.\n\nSoll ich die Fassung _senden_?", False),
+        ("Soll ich das Feld status_senden prüfen und ergänzen?", True),
+        ("Soll ich das Feld senden_status prüfen und ergänzen?", True),
+        ("Soll ich das Modul teams-senden prüfen und ergänzen?", True),
+        ("Soll ich das senden-Modul prüfen und ergänzen?", True),
         ("", False),
     ]
     fehler = []
@@ -1432,6 +1778,8 @@ def selbstprobe():
     fehler.extend(fehler_sammel)
     fehler_sprech, anzahl_sprech = selbstprobe_sprechtext()
     fehler.extend(fehler_sprech)
+    fehler_inv, anzahl_inv = selbstprobe_inventur()
+    fehler.extend(fehler_inv)
     if fehler:
         print("Selbstprobe GESCHEITERT:", file=sys.stderr)
         print("\n".join(fehler), file=sys.stderr)
@@ -1439,7 +1787,7 @@ def selbstprobe():
     print(f"Selbstprobe bestanden ({len(proben)} Fälle, davon "
           f"{sum(1 for _, e in proben if e)} Positivfälle; dazu {anzahl_bitte} Fälle "
           f"der Prüfung Bitte am Ende, {anzahl_sammel} der Sammelstelle und "
-          f"{anzahl_sprech} zum Sprechtext).")
+          f"{anzahl_sprech} zum Sprechtext, {anzahl_inv} zur Inventur vor der Archivfrage).")
     return 0
 
 

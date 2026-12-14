@@ -490,6 +490,27 @@ DESTRUKTIV = re.compile(
     r"|\b(?i:delete|truncate|purge|wipe|drop)\b",
     re.MULTILINE,
 )
+# ADR-2026-12-14-122528: Frage nach einem Versand, gleiche Stelle und gleiche Richtung wie
+# DESTRUKTIV. ROT kennt „versenden", „absenden" und „rausschicken", aber nicht „senden"
+# und „schicken" allein; „Soll ich ihr Fassung A so senden?" galt deshalb als grüner
+# Schritt (am Korpus 141 Antworten). Feste Vorsilben statt beliebigem Wortanfang, sonst
+# treffen „lesenden" und „anwesende"; nicht hinter Bindestrich und nicht vor einer
+# Dateiendung („teams-senden.js"). Keine Partizipien und keine Substantive. Ob der
+# Empfänger ein Mensch oder eine eigene Sitzung ist, sieht der Hook nicht; im Zweifel enden.
+# Ein Unterstrich zählt nur im Bezeichner als Wortzeichen („status_senden"), nicht als
+# Hervorhebung („_senden_").
+VERSAND = re.compile(
+    r"(?<![^\W_])(?<![^\W_]_)(?<!-)"
+    r"(?:ab|aus|durch|ein|her|heraus|herum|hin|hinaus|hinterher|los|mit|nach|raus|rüber|rum|"
+    r"über|ver|voraus|weiter|zu|zurück)?"
+    r"(?:zu)?(?:send|schick)(?:e|en)(?!_?[^\W_])(?![-.]\w)"
+)
+# Eine ganz in deutsche Anführung gesetzte Frage ist Text für ein Gespräch oder ein Zitat
+# („Darf ich Rückfragen direkt an dich schicken?"), keine Frage der Sitzung; das öffnende
+# Zeichen fehlt, wenn die Satzteilung im Zitat getrennt hat (Codex-Befund). Nur für VERSAND
+# und nur vor dem letzten Absatz: Dort wertet FRAGE dasselbe „Soll ich" auch im Zitat als
+# grünen Schritt, und eine zitiert wiederholte Versandfrage forderte zum Senden auf.
+QUOTED_QUESTION = re.compile(r"^[\s*_]*(?:„[^„“]*|[^„“]*)\?[*_]*“[\s*_]*$")
 # Hervorhebung und Anführung am Satzende, die das Fragezeichen verdecken.
 SATZENDE_SCHMUCK = " \t*_`\"'“”„»«)"
 
@@ -649,6 +670,15 @@ def next_step_sentence(absatz):
     return None
 
 
+def own_send_question(ende):
+    """True, wenn die letzten Absätze eine eigene Frage nach einem Versand tragen
+    (ADR-2026-12-14-122528). Im letzten Absatz zählt auch eine ganz zitierte Frage."""
+    last = question_sentences(letzter_absatz(ende))
+    return any(VERSAND.search(s) and eigene_frage(s)
+               and (s in last or not QUOTED_QUESTION.match(s))
+               for s in question_sentences(ende))
+
+
 def rot_im_ende(ende):
     """True, wenn die letzten Absätze eine rote Handlung nennen.
 
@@ -669,8 +699,12 @@ def rot_im_ende(ende):
 
     ADR-2026-11-30-041238: Die Fragesätze teilt `question_sentences`, nicht `step_sentences`
     (Satzgrenze hinter Fettdruck, keine Grenze an Abkürzungspunkten).
+
+    ADR-2026-12-14-122528: Ebenso zählt eine eigene Frage nach einem Versand (`own_send_question`).
     """
     if any(DESTRUKTIV.search(s) and eigene_frage(s) for s in question_sentences(ende)):
+        return True
+    if own_send_question(ende):
         return True
     if not ROT.search(ende):
         return False
@@ -1679,6 +1713,54 @@ def selbstprobe():
          "usw. **Soll ich jetzt den Volllauf der Tests fahren?**", True),
         ("Ich habe die Tabelle geprüft.\n\nSoll ich die Tabelle **leeren** lassen?", False),
         ("Soll ich den **leeren** Ordner prüfen lassen?", True),
+        # ADR-2026-12-14-122528: Frage nach einem Versand mit „senden" oder „schicken",
+        # der erste Fall ist der Anlass vom 14.12.2026 ohne Namen; danach Grauzonen.
+        ("Der Text ist geprüft.\n\nSoll ich Frau Muster Fassung A in diesem Wortlaut senden, "
+         "möchtest du lieber Fassung B?", False),
+        ("Der Text ist geprüft.\n\nSoll ich die Nachricht jetzt senden?", False),
+        ("Der Text ist geprüft.\n\nSoll ich die Nachricht jetzt schicken?", False),
+        ("Der Text ist geprüft.\n\nSoll ich die Nachricht jetzt abschicken?", False),
+        ("Der Text ist geprüft.\n\nSoll ich ihr die Fassung zuschicken?", False),
+        ("Der Text ist geprüft.\n\nMöchtest du, dass ich ihr die Fassung sende?", False),
+        ("Der Text ist geprüft.\n\n**Soll ich die Nachricht jetzt senden?** Antworte mit Ja "
+         "oder Nein.", False),
+        ("Der Text ist geprüft.\n\nSoll ich versuchen, die Fassung heute noch abzusenden?",
+         False),
+        ("Der Text ist geprüft.\n\nSoll ich die Datei jetzt prüfen?", True),
+        ("Ich habe die Fassung gesendet.\n\nSoll ich jetzt den Volllauf der Tests fahren?",
+         True),
+        ("Soll ich mit dem lesenden Audit der Regeldateien starten?", True),
+        ("Soll ich `teams-senden.js` um Thread-Antworten erweitern und testen?", True),
+        ("Soll ich das Skript senden.py um Thread-Antworten erweitern und testen?", True),
+        ("Soll ich einen Text entwerfen, den du vor dem Senden prüfst?", True),
+        ("> Soll ich die Nachricht senden?\n\nSoll ich jetzt den Volllauf der Tests fahren?",
+         True),
+        ("Ich sende die Auswertung an die Sitzung und prüfe danach den Stand.", True),
+        # Codex-Befund und Inspektor: zitierte Gesprächsfrage, auch nach einer Satzgrenze im
+        # Zitat; Gegenproben mit zitiertem Nachrichtentext und zitierter Antwort; Unterstrich
+        # als Hervorhebung und im Bezeichner; die beiden Bindestrich-Sperren.
+        ("18. „Darf ich Rückfragen direkt an dich schicken, mit Thomas in Kopie?“\n\nIch lese "
+         "mit und prüfe danach den Stand.", True),
+        ("18. „Danke euch. Darf ich Rückfragen direkt an dich schicken?“\n\nIch lese mit und "
+         "prüfe danach den Stand.", True),
+        ("Der Text ist geprüft.\n\nSoll ich den Satz „Passt dir Montag?“ genau so senden?",
+         False),
+        ("Der Text ist geprüft.\n\n„Danke, passt.“ oder „Passt dir Montag?“: Welche Antwort "
+         "soll ich ihr senden?", False),
+        ("Der Text ist geprüft.\n\nSoll ich ihr den Satz senden: „Passt dir Montag?“", False),
+        ("Der Text ist geprüft.\n\nWelche Fassung soll ich nehmen („Ja, A senden“), oder "
+         "keine?", False),
+        ("Offen bleibt:\n\n„Soll ich die geprüfte Nachricht so senden?“", False),
+        ("Soll ich ihr senden: „Passt dir Montag?“\n\nIch prüfe danach den Stand.", False),
+        ("Der Text ist geprüft.\n\nSoll ich ihr antworten: „Danke. Kannst du mir die Liste "
+         "schicken?“", False),
+        ("„Passt dir Montag?“ ist der Text, soll ich ihn so schicken?\n\nIch prüfe danach den "
+         "Stand.", False),
+        ("Der Text ist geprüft.\n\nSoll ich die Fassung _senden_?", False),
+        ("Soll ich das Feld status_senden prüfen und ergänzen?", True),
+        ("Soll ich das Feld senden_status prüfen und ergänzen?", True),
+        ("Soll ich das Modul teams-senden prüfen und ergänzen?", True),
+        ("Soll ich das senden-Modul prüfen und ergänzen?", True),
         ("", False),
     ]
     fehler = []
