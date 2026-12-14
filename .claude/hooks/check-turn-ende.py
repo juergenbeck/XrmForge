@@ -505,10 +505,27 @@ VERSAND = re.compile(
     r"über|ver|voraus|weiter|zu|zurück)?"
     r"(?:zu)?(?:send|schick)(?:e|en)(?!_?[^\W_])(?![-.]\w)"
 )
+# ADR-2026-12-14-134453: weitere Wörter für einen Weg nach außen, gleiche Form und gleiche
+# Sperren wie VERSAND. „raus" allein fehlt bewusst, es heißt am Korpus oft „entfernen".
+# „hinausgehen" steht schon in ROT, „hinauszugehen" nicht. Die getrennten Formen („leite ich sie weiter", „reiche
+# ich sie ein") gelten im ganzen Fragesatz, auch über Dateinamen und lange Gegenstände, die
+# Partikel aber nur am Ende eines Teilsatzes oder vor „und", „oder", „an", „bei", sonst trifft „ein" den
+# Artikel. Dass die Partikel zu einem zweiten Verb gehören kann, endet im Zweifel.
+PUBLISH = re.compile(
+    r"(?<![^\W_])(?<![^\W_]_)(?<!-)(?:"
+    r"(?:posten?"
+    r"|veröffentlichen?"
+    r"|weiter(?:zu)?leiten?"
+    r"|ein(?:zu)?reichen?"
+    r"|(?:r|her|hin)aus(?:zu)?gehen)(?!_?[^\W_])(?![-.]\w)"
+    r"|(?:leite(?![\w-])[^\n]*?(?<![\w-])[*_]{0,3}weiter"
+    r"|reiche(?![\w-])[^\n]*?(?<![\w-])[*_]{0,3}ein)"
+    r"(?=[*_]{0,3}(?:\s*(?:[,;:!?()]|\.(?!\w)|$)|\s+(?:und|oder|bzw|an|bei|beim)\b)))"
+)
 # Eine ganz in deutsche Anführung gesetzte Frage ist Text für ein Gespräch oder ein Zitat
 # („Darf ich Rückfragen direkt an dich schicken?"), keine Frage der Sitzung; das öffnende
 # Zeichen fehlt, wenn die Satzteilung im Zitat getrennt hat (Codex-Befund). Nur für VERSAND
-# und nur vor dem letzten Absatz: Dort wertet FRAGE dasselbe „Soll ich" auch im Zitat als
+# und PUBLISH und nur vor dem letzten Absatz: Dort wertet FRAGE dasselbe „Soll ich" auch im Zitat als
 # grünen Schritt, und eine zitiert wiederholte Versandfrage forderte zum Senden auf.
 QUOTED_QUESTION = re.compile(r"^[\s*_]*(?:„[^„“]*|[^„“]*)\?[*_]*“[\s*_]*$")
 # Hervorhebung und Anführung am Satzende, die das Fragezeichen verdecken.
@@ -671,10 +688,10 @@ def next_step_sentence(absatz):
 
 
 def own_send_question(ende):
-    """True, wenn die letzten Absätze eine eigene Frage nach einem Versand tragen
-    (ADR-2026-12-14-122528). Im letzten Absatz zählt auch eine ganz zitierte Frage."""
+    """True, wenn die letzten Absätze eine eigene Frage nach einem Versand oder einer
+    Veröffentlichung tragen (ADR-2026-12-14-122528, ADR-2026-12-14-134453). Im letzten Absatz zählt auch eine ganz zitierte Frage."""
     last = question_sentences(letzter_absatz(ende))
-    return any(VERSAND.search(s) and eigene_frage(s)
+    return any((VERSAND.search(s) or PUBLISH.search(s)) and eigene_frage(s)
                and (s in last or not QUOTED_QUESTION.match(s))
                for s in question_sentences(ende))
 
@@ -700,7 +717,8 @@ def rot_im_ende(ende):
     ADR-2026-11-30-041238: Die Fragesätze teilt `question_sentences`, nicht `step_sentences`
     (Satzgrenze hinter Fettdruck, keine Grenze an Abkürzungspunkten).
 
-    ADR-2026-12-14-122528: Ebenso zählt eine eigene Frage nach einem Versand (`own_send_question`).
+    ADR-2026-12-14-122528: Ebenso zählt eine eigene Frage nach einem Versand
+    oder einer Veröffentlichung (`own_send_question`, ADR-2026-12-14-134453).
     """
     if any(DESTRUKTIV.search(s) and eigene_frage(s) for s in question_sentences(ende)):
         return True
@@ -1761,13 +1779,73 @@ def selbstprobe():
         ("Soll ich das Feld senden_status prüfen und ergänzen?", True),
         ("Soll ich das Modul teams-senden prüfen und ergänzen?", True),
         ("Soll ich das senden-Modul prüfen und ergänzen?", True),
+        # ADR-2026-12-14-134453: posten, veröffentlichen, rausgehen, weiterleiten, einreichen.
+        ("Der Text ist geprüft.\n\nSoll ich den Kommentar so posten?", False),
+        ("Der Text ist geprüft.\n\nSoll ich den Beitrag jetzt veröffentlichen?", False),
+        ("Der Text ist geprüft.\n\nSoll der Nachtrag so rausgehen?", False),
+        ("Der Text ist geprüft.\n\nSoll ich die Antwort Frau Muster weiterleiten?", False),
+        ("Der Text ist geprüft.\n\nSoll ich versuchen, sie heute weiterzuleiten?", False),
+        ("Der Text ist geprüft.\n\nSoll ich die Stunden so einreichen?", False),
+        ("Der Text ist geprüft.\n\nPassen die Bilder, sodass ich den Artikel veröffentliche, "
+         "oder soll ich sie ändern?", False),
+        ("Der Text ist geprüft.\n\nSoll ich warten, oder leite ich die Antwort weiter?", False),
+        ("Der Text ist geprüft.\n\nSoll ich warten, oder reiche ich die Stunden ein?", False),
+        ("Soll ich die Posten der Liste zählen?", True),
+        ("Soll der Abschnitt aus der Datei raus, und soll ich danach die Tests fahren?", True),
+        ("Ich habe den Beitrag veröffentlicht.\n\nSoll ich jetzt den Volllauf der Tests "
+         "fahren?", True),
+        ("Ich veröffentliche die Auswertung im Vorgang und prüfe danach den Stand.", True),
+        ("Soll ich `weiterleiten.py` um einen Test ergänzen?", True),
+        ("Soll ich den Anker posten_id prüfen und ergänzen?", True),
+        ("Soll ich zuerst messen, oder reiche ich ein Skript mit Tests nach?", True),
+        ("Soll ich zuerst messen, oder leite ich weiter aus den Zahlen ab?", True),
+        # Inspektor und Codex Lauf 1: übrige Wortformen, Dateiname und langer Gegenstand
+        # zwischen Verb und Partikel, Hervorhebung, zweite Handlung, Bezeichner.
+        ("Der Text ist geprüft.\n\nSoll ich warten, oder poste ich ihn?", False),
+        ("Der Text ist geprüft.\n\nPasst er, sodass ich ihn weiterleite? Ich prüfe danach.",
+         False),
+        ("Der Text ist geprüft.\n\nPasst er, sodass ich ihn einreiche? Ich prüfe danach.",
+         False),
+        ("Der Text ist geprüft.\n\nSoll ich versuchen, ihn heute einzureichen?", False),
+        ("Der Text ist geprüft.\n\nSoll der Text heute herausgehen?", False),
+        ("Der Text ist geprüft.\n\nBraucht er, um rauszugehen, dein Ja? Ich prüfe danach.",
+         False),
+        ("Der Text ist geprüft.\n\nSoll ich ihn _posten_?", False),
+        ("Der Text ist geprüft.\n\nSoll ich warten, oder reiche ich stunden.pdf ein?", False),
+        ("Der Text ist geprüft.\n\nSoll ich warten, oder leite ich den Text mit dem "
+         "abgestimmten Entwurf, dem Termin am Dienstag und den drei offenen Fragen zum Ablauf "
+         "der Übergabe und zur Vertretung weiter?", False),
+        ("Der Text ist geprüft.\n\nSoll ich warten, oder leite ich ihn _weiter_?", False),
+        ("Der Text ist geprüft.\n\nSoll ich warten, oder reiche ich ihn _ein_?", False),
+        ("Der Text ist geprüft.\n\nSoll ich warten, oder leite ich ihn weiter und archiviere "
+         "ihn?", False),
+        ("Der Text ist geprüft.\n\nBraucht er, um hinauszugehen, dein Ja? Ich prüfe danach.",
+         False),
+        ("Der Text ist geprüft.\n\nSoll ich warten, oder leite ich ihn weiter an Frau "
+         "Muster?", False),
+        ("Der Text ist geprüft.\n\nSoll ich warten, oder reiche ich ihn ein beim Amt?", False),
+        ("Der Text ist geprüft.\n\nSoll ich warten, oder leite ich ihn weiter (an beide)?",
+         False),
+        ("Der Text ist geprüft.\n\nSoll ich warten, reiche ich ihn ein oder kürze ich ihn?",
+         False),
+        ("Der Text ist geprüft.\n\nSoll ich warten, oder leite ich stunden.pdf weiter?", False),
+        ("Der Text ist geprüft.\n\nSoll ich warten, oder reiche ich den Text mit dem "
+         "abgestimmten Entwurf, dem Termin am Dienstag und den drei offenen Fragen zum Ablauf "
+         "der Übergabe und zur Vertretung ein?", False),
+        ("Soll ich die Datei leite-daten-weiter.py prüfen?", True),
+        ("Soll ich die Datei reiche-daten-ein.py prüfen?", True),
+        ("Soll ich den Zweig leite-daten-weiter, also den neuen, prüfen?", True),
+        ("Soll ich den Zweig reiche-daten-ein, also den neuen, prüfen?", True),
+        ("Soll ich das Modul auto-posten prüfen?", True),
+        ("Soll ich das Feld auto_posten prüfen?", True),
+        ("Soll ich die posten-Liste prüfen?", True),
         ("", False),
     ]
     fehler = []
     for text, erwartet in proben:
         ist, _ = beurteile(text)
         if ist != erwartet:
-            fehler.append(f"  erwartet {erwartet}, ist {ist}: {text[:70]!r}")
+            fehler.append(f"  erwartet {erwartet}, ist {ist}: {text[:160]!r}")
     fehler_bitte, anzahl_bitte = selbstprobe_bitte()
     fehler.extend(fehler_bitte)
     fehler_sammel, anzahl_sammel = selbstprobe_sammelstelle()
