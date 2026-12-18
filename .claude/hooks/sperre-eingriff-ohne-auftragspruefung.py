@@ -234,7 +234,17 @@ def entscheide(daten):
     return deny(REGEL + anlass + 'Auftragsprüfung %s ungültig: %s. ' % (kennung, '; '.join(gruende)) + WEG)
 
 
+def aktiv():
+    """Abgeschaltet seit 18.12.2026 (Jürgen: „Als erste Maßnahme die auftragsprüfung vollständig deaktivieren“,
+    ADR-2026-12-18-154853 im Repo claudecode). Der Hook sperrt nur, solange die Datei
+    `~/.claude/auftragspruefung-aktiv` liegt; die Selbstprobe läuft immer."""
+    return os.path.isfile(os.path.join(os.path.expanduser('~'), '.claude', 'auftragspruefung-aktiv')) or \
+        bool(os.environ.get('AUFTRAGSPRUEFUNG_SELBSTPROBE'))
+
+
 def main():
+    if not aktiv():
+        return 0
     try:
         # Claude Code schickt rohes UTF-8; die Windows-Codepage machte aus „ü“ in der Kennungszeile „Ã¼“, jeder
         # gebundene Befehl galt als ohne Kennung (Befund DeutscheBahn 18.12.2026)
