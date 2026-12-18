@@ -1733,6 +1733,13 @@ def codex_lauf_nr(wurzel, kennung):
     return 1 if MUTATION == 'codex-lauf-aus' else max(n, 1)
 
 
+def codex_noetig_frei(wurzel, kennung, rolle):
+    """Ab dem zweiten Codex-Lauf sperrt Codex' „Nötig:“ nichts mehr; das Urteil des Auftragsprüfers und des
+    Inspektors trägt (Nachtrag 28, Jürgen 18.12.2026; Befund DeutscheBahn: „Nötig: offen“ nur wegen eines gesperrten
+    Anmeldehelfers)."""
+    return rolle == 'codex' and codex_lauf_nr(wurzel, kennung) >= 2 and MUTATION != 'codex-noetig-frei-aus'
+
+
 def entscheid_gruende(urteil, codex_urteil, codex_lauf=1):
     """Gründe, aus denen ein Entscheid des Inspektors über die Codex-Befunde nicht trägt (Nachtrag 27): jeder
     nummerierte Codex-Befund genau einmal in fester Form entschieden, ein Befund mit Schutzklausel und belegter
@@ -1916,7 +1923,7 @@ def pruefen(wurzel, kennung, befehl=None, fuer=None, cwd=None, wortlaut=None):
                         return 3, gruende + g2
                     gruende += g2
                 if u is not None and MUTATION != 'noetig-pruefer-aus' and wert(u, 'Nötig:') != 'ja' and not \
-                        ueberstimmung_gueltig(wurzel, kennung):
+                        ueberstimmung_gueltig(wurzel, kennung) and not codex_noetig_frei(wurzel, kennung, rolle):
                     gruende.append('Rolle %s: Nötig: %s' % (rolle, wert(u, 'Nötig:')))
         if befehl is not None and MUTATION != 'bindung-befehl-aus':
             if sha_bytes(befehl_normal(befehl).encode('utf-8')) != bindung.get('befehl_sha256'):
