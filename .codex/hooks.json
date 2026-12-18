@@ -13,6 +13,20 @@
         ]
       }
     ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "H=\"$(git rev-parse --show-toplevel)/.claude/hooks/sperre-eingriff-ohne-auftragspruefung.py\"; [ -f \"$H\" ] || exit 0; python3 -B \"$H\"",
+            "commandWindows": "$h = \"$(git rev-parse --show-toplevel)/.claude/hooks/sperre-eingriff-ohne-auftragspruefung.py\"; if (-not (Test-Path -LiteralPath $h)) { exit 0 }; py -3 -B $h; exit $LASTEXITCODE",
+            "timeout": 30,
+            "statusMessage": "Eingriff ohne Auftragsprüfung sperren"
+          }
+        ]
+      }
+    ],
     "SessionStart": [
       {
         "matcher": "startup|resume|clear",

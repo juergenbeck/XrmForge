@@ -75,8 +75,19 @@ def befehl_aus(daten):
     return b if isinstance(b, str) else None
 
 
-def erkennung(lib, tool, befehl, cwd, wurzel):
-    return lib.erkennung(tool, befehl, cwd, wurzel)
+def ist_codex(daten):
+    """Codex meldet jeden Shell-Aufruf als `Bash`, auch wenn er unter Windows in pwsh läuft (gemessen 18.12.2026,
+    codex-cli 0.170.0: `tool_name` `Bash`, Felder `turn_id` und `transcript_path` unter `.codex/sessions`)."""
+    tp = str(daten.get('transcript_path') or '')
+    return 'turn_id' in daten or bool(re.search(r'[\\/]\.codex[\\/]', tp))
+
+
+def erkennung(lib, tool, befehl, cwd, wurzel, codex=False):
+    anl = list(lib.erkennung(tool, befehl, cwd, wurzel) or [])
+    if codex and tool == 'Bash' and lib.MUTATION != 'codex-beide-aus':
+        # Bei Codex ist die Shell nicht am Werkzeugnamen ablesbar: beide Lesarten, nie lockerer als eine davon
+        anl += [a for a in lib.erkennung('PowerShell', befehl, cwd, wurzel) or [] if a not in anl]
+    return anl
 
 
 def pruefe_freigabe(lib, befehl, cwd, wurzel):
@@ -114,7 +125,7 @@ def entscheide(daten):
     if g:
         return deny(g)
     try:
-        anl = erkennung(lib, daten.get('tool_name'), befehl, cwd, wurzel)
+        anl = erkennung(lib, daten.get('tool_name'), befehl, cwd, wurzel, ist_codex(daten))
     except Exception as exc:  # noqa: BLE001
         return deny(REGEL + 'nicht feststellbar: Erkennung gescheitert (%s). ' % type(exc).__name__ + WEG)
     if not anl:

@@ -2,7 +2,7 @@
 # GENERATED FILE. DO NOT EDIT.
 # Source: werkzeuge/hook-sync/templates/python/check-turn-ende.py
 # Template-Version: codex-autarkie-v1
-# Source-SHA256: 31c05b974c09c026f32a6393e22f9cc996f1277a00f02b6441defd23208f7edc
+# Source-SHA256: d502e4bba25be4933ec1ce0412c0e9a83bac564fdddf4e3242fada4ecd65f1f3
 """Stop-Hook: hält den Turn fest, solange die Antwort einen grünen Schritt benennt.
 
 Entscheid: ADR-2026-09-03-113147 (Das Anhalten des Turns wird geregelt, nicht die Form
