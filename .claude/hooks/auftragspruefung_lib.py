@@ -281,6 +281,10 @@ def _orte(text, cwd, alle=False):
         # if … then … fi, Schleifen: ein Wechsel im Zweig gilt danach als unbekannt (Codex n26-n27 Lauf 1)
         ereignisse += [(m.start(), '(' if m.group(1) in ('then', 'do') else ')', None)
                        for m in re.finditer(r'(?<![\w$-])(then|do|fi|done)(?![\w-])', text) if not drin(m.start())]
+        if MUTATION != 'cd-else-aus':
+            # else/elif: der Zweig beginnt am Ort vom Eintritt in den Block (Codex-Rückfrage n26-n27, Fund 4)
+            ereignisse += [(m.start(), 'sonst', None)
+                           for m in re.finditer(r'(?<![\w$-])(else|elif)(?![\w-])', text) if not drin(m.start())]
     if not alle and MUTATION != 'cd-und-aus':
         # a && cd b: läuft nur, wenn a gelingt; nach dem Ende der Kette (; oder Zeilenende) ist der Ort unbekannt,
         # außer a ist selbst ein Wechsel (Nachabnahme Runde 2)
@@ -297,6 +301,10 @@ def _orte(text, cwd, alle=False):
     for i, art, m in sorted(ereignisse, key=lambda e: e[0]):
         if art == 'ende':
             ort = None
+            continue
+        if art == 'sonst':
+            if stapel:
+                ort = stapel[-1][0]
             continue
         if art in '({':
             stapel.append([ort, False])
@@ -372,8 +380,17 @@ def ps1_aus(befehl, cwd, wurzel, _vor=''):
         if gefunden is None and m.group(3) is None and re.search(r'[;|&{]', nennung) and \
                 MUTATION != 'ps1-innen-aus':
             # ganzer Befehlstext in Anführungszeichen ("./a.ps1; ./b.ps1"): jedes Skript darin einzeln binden
-            erg.update(ps1_aus(re.sub(r'^\s*[&.]\s+', '', nennung.replace('"', ' ').replace("'", ' ')), cwd, wurzel,
-                               _vor=text[:m.start()] + '\n'))
+            innen = ps1_aus(re.sub(r'^\s*[&.]\s+', '', nennung.replace('"', ' ').replace("'", ' ')), cwd, wurzel,
+                            _vor=text[:m.start()] + '\n')
+            for k, v in innen.items():
+                # gleiche Schlüsselvergabe wie im direkten Weg: ein Skript im Arbeitsverzeichnis wird nicht durch
+                # das gleichnamige aus der eingebetteten Zeichenkette überschrieben (Codex-Rückfrage n26-n27, Fund 2)
+                basis, n = re.sub(r' \(\d+\)$', '', k), 1
+                schluessel = basis if MUTATION != 'innen-schluessel-aus' else k
+                while schluessel in erg and erg[schluessel] != v and MUTATION != 'innen-schluessel-aus':
+                    n += 1
+                    schluessel = '%s (%d)' % (basis, n)
+                erg[schluessel] = v
             continue
         schluessel, n = nennung, 1
         # dieselbe Nennung kann nach einem Wechsel eine zweite Datei sein: jede Fundstelle bleibt gebunden
@@ -1662,9 +1679,24 @@ def _rein(v):
     return wert('X: ' + (v or ''), 'X:') or ''
 
 
+def codex_abschnitt6(urteil):
+    """Text des Abschnitts 6 („## 6. Befunde“) bis zur nächsten Überschrift oder Ergebniszeile; None ohne ihn."""
+    if MUTATION == 'codex-abschnitt-aus':
+        return urteil or ''
+    m = re.search(r'^##[ \t]*6\.[^\n]*\n(.*?)(?=^##[ \t]|^Ausführung:|\Z)', urteil or '', re.M | re.S)
+    return m.group(1) if m else None
+
+
 def codex_befunde(urteil):
-    """Nummern der Befunde im Codex-Urteil (Abschnitt 6, `Befund <n>: …`), nur wenn fortlaufend ab 1, sonst None."""
-    zeilen = CODEX_BEFUND.findall(urteil or '')
+    """Nummern der Befunde im Codex-Urteil (Abschnitt 6, `Befund <n>: …`), nur wenn fortlaufend ab 1 und jede Zeile
+    des Abschnitts, die „Befund“ enthält, die feste Form hat (sonst fiele eine abweichend geschriebene Zeile samt
+    Schutzklausel still heraus, Codex-Rückfrage n26-n27, Fund 1), sonst None."""
+    a6 = codex_abschnitt6(urteil)
+    if a6 is None:
+        return None
+    zeilen = CODEX_BEFUND.findall(a6)
+    if MUTATION != 'codex-abschnitt-aus' and len(zeilen) != len(re.findall(r'^.*Befund.*$', a6, re.M | re.I)):
+        return None
     nr = [int(n) for n, _ in zeilen]
     if not nr or nr != list(range(1, len(nr) + 1)):
         return None
@@ -1676,7 +1708,7 @@ def codex_befunde(urteil):
 def codex_schutzklauseln(urteil):
     """{nummer: Schutzklausel laut Codex} aus Abschnitt 6."""
     erg = {}
-    for n, t in CODEX_BEFUND.findall(urteil or ''):
+    for n, t in CODEX_BEFUND.findall(codex_abschnitt6(urteil) or ''):
         m = CODEX_SCHUTZ.search(t)
         erg[int(n)] = _rein(m.group(1)) if m else 'keine'
     return erg
@@ -1731,6 +1763,14 @@ def ausfuehrung_angenommen(wurzel, kennung, ein, rolle, urteil):
     `binden` (Nachtrag 27, Auftrag Jürgens 18.12.2026 über Innoform). Code 3: nicht feststellbar."""
     a = wert(urteil, 'Ausführung:')
     if a == 'freigeben':
+        # eine Codex-Freigabe, die selbst einen Befund mit Schutzklausel nennt, widerspricht sich und trägt nicht
+        # (Codex-Rückfrage n26-n27, Fund 5)
+        if rolle == 'codex' and vorlage_name(ein, 'codex') == 'codex-eingriff-2.md' and \
+                MUTATION != 'freigabe-schutz-aus':
+            schutz = [n for n, k in codex_schutzklauseln(urteil).items() if k.lower() != 'keine']
+            if schutz:
+                return 1, ['Rolle codex: freigeben, nennt aber Befund %s mit Schutzklausel' %
+                           ', '.join(map(str, schutz))]
         return 0, []
     if rolle != 'codex' or a != 'nachbessern':
         return 1, ['Rolle %s: Ausführung nicht freigegeben' % rolle]
