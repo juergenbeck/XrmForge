@@ -19,7 +19,9 @@ rekursives Löschen. Ein erkannter Eingriff geht nur mit der Zeile `# Auftragspr
 Bindung durch, die `auftragspruefung_lib.pruefen(..., fuer='eingriff')` mit 0 bestätigt.
 
 **Fail-open nur ohne Erkennung (4.5).** Kaputte Eingabe, anderes Werkzeug, keine Erkennung: keine Ausgabe, Exit 0.
-Ist ein Eingriff erkannt und die Gültigkeit nicht feststellbar (Bibliothek fehlt, Transkript fehlt), sperrt der Hook.
+Ist ein Eingriff erkannt und die Gültigkeit nicht feststellbar (Transkript fehlt, Prüfung wirft eine Ausnahme),
+sperrt der Hook. Fehlt die Bibliothek oder scheitert der Hook vor der Erkennung, geht nur ein reiner Lesebefehl durch
+(`nur_lesend`).
 
 Selbstprobe: `python sperre-eingriff-ohne-auftragspruefung.py --selbstprobe [--mutation <name>]` (nur im Repo
 claudecode, sie nutzt die Probenumgebung des Werkzeugs).
@@ -47,8 +49,87 @@ FREIGABE_AKTION = re.compile(r'(?:sprachzugang-freigabe|freigabe_auftrag)\.py["\
 WORTLAUT_ARG = re.compile(r'--wortlaut-datei[ =]+(?:"([^"]+)"|\'([^\']+)\'|(\S+))')
 
 
+# Ohne Bibliothek und nach einer Störung vor der Erkennung geht nur durch, was nachweislich nur liest
+# (Abnahme Runde 1, Befund 2c): jedes Teilstück beginnt mit einem dieser Befehle; alles andere wird gesperrt.
+NUR_LESEN = frozenset('''cd pushd popd ls dir pwd cat type head tail less more grep egrep fgrep rg find wc sort uniq
+cut tr echo printf which where whoami hostname date printenv test [ true false stat file du df sha256sum md5sum
+sha1sum diff cmp jq sed awk basename dirname realpath readlink tree column nl fold
+get-childitem gci get-content gc select-string sls get-item gi get-itemproperty test-path get-location gl get-date
+measure-object measure select-object select where-object where sort-object group-object format-table ft
+format-list fl out-string write-output write-host get-filehash resolve-path split-path join-path convertfrom-json
+convertto-json get-command gcm get-process gps get-service get-member gm foreach-object %'''.split())
+GIT_LESEN = frozenset('status log diff show rev-parse ls-files ls-tree cat-file blame describe shortlog merge-base '
+                      'grep fetch count-objects for-each-ref show-ref name-rev rev-list help version'.split())
+TEILSTUECK = re.compile(r'\|\||&&|[;|&\n{}()`]')
+
+
+def nur_lesend(befehl):
+    """True, wenn jedes Teilstück des Befehls (getrennt an ; | & && || Zeilenende, Klammern und Backtick, damit
+    auch Skriptblöcke und Befehlsersetzungen einzeln geprüft werden) mit einem reinen Lesebefehl beginnt. Getrennt wird
+    ohne Rücksicht auf Anführungszeichen: ein Trenner im Text erzeugt ein weiteres Teilstück, das im Zweifel sperrt."""
+    if _mutation('nur-lesend-aus'):
+        return not GROB.search(befehl)
+    for teil in TEILSTUECK.split(befehl):
+        w = teil.strip()
+        if not w or w.startswith('#') or w == '$':
+            continue
+        w = re.sub(r'^\$[\w:]+\s*=\s*', '', w)
+        if not w:
+            continue
+        woerter = w.split()
+        while woerter and re.match(r'^[A-Za-z_]\w*=', woerter[0]):
+            woerter = woerter[1:]
+        if not woerter:
+            continue
+        kopf = woerter[0].strip('"\'').lower()
+        if kopf == 'git':
+            rest = [x for x in woerter[1:] if not x.startswith('-')]
+            unter = rest[0].lower() if rest else ''
+            if unter == 'branch' and not re.search(r'\s-(?:[dDmMcC]\b|-delete|-move|-copy|-force)', w):
+                continue
+            if unter == 'stash' and len(rest) > 1 and rest[1].lower() in ('list', 'show'):
+                continue
+            if unter in GIT_LESEN:
+                continue
+            return False
+        if kopf not in NUR_LESEN and not (kopf == 'env' and _mutation('env-lesen-aus')):
+            return False
+        if kopf == 'find' and re.search(r'\s-(?:delete|exec|execdir|ok|fprint)\b', w):
+            return False
+        if kopf == 'sed' and re.search(r'\s-(?:i|-in-place)', w):
+            return False
+        if kopf in ('awk', 'tee') and re.search(r'\bsystem\s*\(|\|\s*getline', w):
+            return False
+    return True
+
+
 def _mutation(name):
     return bool(os.environ.get('AUFTRAGSPRUEFUNG_SELBSTPROBE')) and os.environ.get('AUFTRAGSPRUEFUNG_MUTATION') == name
+
+
+TESTSCHALTER = ('AUFTRAGSPRUEFUNG_SELBSTPROBE', 'AUFTRAGSPRUEFUNG_MUTATION', 'AUFTRAGSPRUEFUNG_CODEX_ERSATZ',
+                'AUFTRAGSPRUEFUNG_CODEX_SESSIONS', 'AUFTRAGSPRUEFUNG_PROJEKTE', 'AUFTRAGSPRUEFUNG_VORLAGEN',
+                'AUFTRAGSPRUEFUNG_PROBE_OHNE_LIB', 'SPRACHZUGANG_FREIGABEN', 'SPRACHZUGANG_LOG')
+
+
+def _im_probeort(pfad):
+    teile = [t.lower() for t in re.split(r'[\\/]+', os.path.realpath(pfad)) if t]
+    return any(a == '.git' and b == 'auftragspruefung-probe' for a, b in zip(teile, teile[1:]))
+
+
+def verwerfe_testschalter(cwd):
+    """Testschalter wirken nur, wenn das Arbeitsverzeichnis oder der Projektordner der Probe
+    (`AUFTRAGSPRUEFUNG_PROJEKTE`) unter `.git/auftragspruefung-probe/` liegt (wie `im_probeort` der Bibliothek, hier
+    ohne sie, weil sie fehlen kann); sonst werden sie vor dem Laden der Bibliothek verworfen (Abnahme Runde 1, Befund
+    1a). Die Umgebung des Hooks stammt vom Harness, nicht vom geprüften Befehl; der Projektordner genügt deshalb für
+    Fälle, die bewusst in einem anderen Repo oder im Temp-Ort laufen."""
+    if _im_probeort(cwd or os.getcwd()) or (os.environ.get('AUFTRAGSPRUEFUNG_PROJEKTE')
+                                            and _im_probeort(os.environ['AUFTRAGSPRUEFUNG_PROJEKTE'])):
+        return
+    if _mutation('testschalter-hook-aus'):
+        return
+    for n in TESTSCHALTER:
+        os.environ.pop(n, None)
 
 
 def deny(grund):
@@ -117,11 +198,17 @@ def entscheide(daten):
     cwd = daten.get('cwd') or os.getcwd()
     lib = lade_lib()
     if lib is None or os.environ.get('AUFTRAGSPRUEFUNG_PROBE_OHNE_LIB'):
-        if (GROB.search(befehl) or FREIGABE_AKTION.search(befehl)) and not _mutation('lib-aus'):
-            return deny(REGEL + 'nicht feststellbar: auftragspruefung_lib.py fehlt neben dem Hook. ' + WEG)
+        if not nur_lesend(befehl) and not _mutation('lib-aus'):
+            return deny(REGEL + 'nicht feststellbar: auftragspruefung_lib.py fehlt neben dem Hook; ohne sie geht nur '
+                        'ein reiner Lesebefehl durch. ' + WEG)
         return None
     wurzel = lib.git_wurzel(cwd) or cwd
-    g = pruefe_freigabe(lib, befehl, cwd, wurzel)
+    try:
+        g = pruefe_freigabe(lib, befehl, cwd, wurzel)
+    except Exception as exc:  # noqa: BLE001 - Freigabeweg erkannt, Prüfung gescheitert: sperren (Befund 2b)
+        if not FREIGABE_AKTION.search(befehl) or _mutation('pruefen-fehler-aus'):
+            raise
+        return deny(REGEL + 'nicht feststellbar: Prüfung der Freigabe gescheitert (%s). ' % type(exc).__name__ + WEG)
     if g:
         return deny(g)
     try:
@@ -130,11 +217,16 @@ def entscheide(daten):
         return deny(REGEL + 'nicht feststellbar: Erkennung gescheitert (%s). ' % type(exc).__name__ + WEG)
     if not anl:
         return None
-    kennung = lib.kennung_aus_befehl(befehl)
     anlass = 'Erkannt: %s. ' % ', '.join(anl)
-    if not kennung and lib.MUTATION != 'kennung-aus':
-        return deny(REGEL + anlass + 'Der Befehl trägt keine Zeile „# Auftragsprüfung: <kennung>“. ' + WEG)
-    code, gruende = lib.pruefen(wurzel, kennung, befehl=befehl, fuer='eingriff', cwd=cwd)
+    try:
+        kennung = lib.kennung_aus_befehl(befehl)
+        if not kennung and lib.MUTATION != 'kennung-aus':
+            return deny(REGEL + anlass + 'Der Befehl trägt keine Zeile „# Auftragsprüfung: <kennung>“. ' + WEG)
+        code, gruende = lib.pruefen(wurzel, kennung, befehl=befehl, fuer='eingriff', cwd=cwd)
+    except Exception as exc:  # noqa: BLE001 - erkannt, Gültigkeit nicht feststellbar: sperren (4.5, Befund 2b)
+        if _mutation('pruefen-fehler-aus'):
+            return None
+        return deny(REGEL + anlass + 'nicht feststellbar: Prüfung gescheitert (%s). ' % type(exc).__name__ + WEG)
     if code == 0:
         return None
     if code == 3:
@@ -151,10 +243,12 @@ def main():
     except Exception:  # noqa: BLE001
         return 0
     try:
+        verwerfe_testschalter(daten.get('cwd') if isinstance(daten, dict) else None)
         aus = entscheide(daten)
     except Exception as exc:  # noqa: BLE001 - erkannt, aber nicht prüfbar: sperren
         b = befehl_aus(daten) if isinstance(daten, dict) else None
-        aus = deny(REGEL + 'nicht feststellbar: %s. ' % type(exc).__name__ + WEG) if b and GROB.search(b) else None
+        aus = deny(REGEL + 'nicht feststellbar: %s. ' % type(exc).__name__ + WEG) if b and (
+            GROB.search(b) if _mutation('aussen-handler-aus') else not nur_lesend(b)) else None
     if aus is not None:
         sys.stdout.write(json.dumps(aus, ensure_ascii=True))
     return 0

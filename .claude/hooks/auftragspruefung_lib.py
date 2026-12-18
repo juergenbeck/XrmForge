@@ -14,6 +14,7 @@ import glob
 import hashlib
 import json
 import os
+import posixpath
 import re
 import subprocess
 
@@ -46,6 +47,39 @@ FRISCHE_AUSNAHMEN = re.compile(r'(^|/)(\.auftragspruefung|decisions)(/|$)|(^|/)(
                                r'|(^|/)cockpit[^/]*\.md$', re.I)
 BELEGORDNER = re.compile(r'^(belege|nachweis|laeufe?|messung.*)$', re.I)
 MUTATION = os.environ.get('AUFTRAGSPRUEFUNG_MUTATION') if os.environ.get('AUFTRAGSPRUEFUNG_SELBSTPROBE') else None
+# Testschalter der Selbstproben: wirken nur in einem Probe-Repo unter <git-common-dir>/auftragspruefung-probe/,
+# außerhalb weist das Werkzeug jeden Unterbefehl ab und der Hook verwirft sie (Abnahme Runde 1, Befund 1a)
+TESTSCHALTER = ('AUFTRAGSPRUEFUNG_SELBSTPROBE', 'AUFTRAGSPRUEFUNG_MUTATION', 'AUFTRAGSPRUEFUNG_CODEX_ERSATZ',
+                'AUFTRAGSPRUEFUNG_CODEX_SESSIONS', 'AUFTRAGSPRUEFUNG_PROJEKTE', 'AUFTRAGSPRUEFUNG_VORLAGEN',
+                'AUFTRAGSPRUEFUNG_PROBE_OHNE_LIB', 'SPRACHZUGANG_FREIGABEN', 'SPRACHZUGANG_LOG')
+
+
+def echter_pfad(pfad):
+    """os.path.realpath ohne Ausnahme: Ein Wort aus einem Befehl wie `\\[Name\\]` (Regex in sed oder grep) gilt unter
+    Windows als UNC-Pfad, und realpath warf dort OSError WinError 64; das Werkzeug brach dann mit Exit 3 ab (Innoform,
+    18.12.2026). Rückfall auf abspath, dann auf normpath."""
+    if MUTATION == 'echter-pfad-aus':
+        return os.path.realpath(pfad)
+    try:
+        return os.path.realpath(pfad)
+    except (OSError, ValueError):
+        try:
+            return os.path.abspath(pfad)
+        except (OSError, ValueError):
+            return os.path.normpath(pfad)
+
+def im_probeort(pfad):
+    """True, wenn `pfad` in einem Probe-Repo unter `.git/auftragspruefung-probe/` liegt. Innerhalb eines `.git`-Ordners
+    findet git nur ein dort eigens angelegtes Repo, nie das umgebende; ein Ordner gleichen Namens im Arbeitsbaum
+    genügt deshalb nicht."""
+    teile = [t.lower() for t in re.split(r'[\\/]+', echter_pfad(pfad or '')) if t]
+    return any(a == '.git' and b == 'auftragspruefung-probe' for a, b in zip(teile, teile[1:]))
+
+
+def testschalter_ausserhalb(pfad):
+    """Gesetzte Testschalter, wenn `pfad` kein Probe-Repo ist; sonst leere Liste."""
+    gesetzt = [n for n in TESTSCHALTER if os.environ.get(n)]
+    return [] if not gesetzt or im_probeort(pfad) else gesetzt
 
 
 # ---------------------------------------------------------------- Grundfunktionen
@@ -323,8 +357,8 @@ def _ziel_passt(token, ziel, cwd, befehl, namen=None, pos=None):
     def gleich(x):
         a = {os.path.normcase(os.path.abspath(x)).replace('\\', '/')}
         if MUTATION != 'schreibziel-real-aus':
-            a.add(os.path.normcase(os.path.realpath(x)).replace('\\', '/'))
-            ziele = {ziel, os.path.normcase(os.path.realpath(ziel)).replace('\\', '/')}
+            a.add(os.path.normcase(echter_pfad(x)).replace('\\', '/'))
+            ziele = {ziel, os.path.normcase(echter_pfad(ziel)).replace('\\', '/')}
         else:
             ziele = {ziel}
         return bool(a & ziele)
@@ -381,9 +415,9 @@ def geschrieben_in_sitzung(transkript, pfad, erzeugende_befehle=None):
     ziel = os.path.normcase(os.path.abspath(pfad)).replace('\\', '/')
     # Lese- und Schreibseite nach denselben Regeln: auch das aufgelöste Verweisziel (Vorlagenprüfung Runde 15)
     ziel_real = ziel if MUTATION == 'schreibziel-real-aus' else \
-        os.path.normcase(os.path.realpath(pfad)).replace('\\', '/')
+        os.path.normcase(echter_pfad(pfad)).replace('\\', '/')
     name = os.path.basename(pfad).lower()
-    namen = {name, os.path.basename(os.path.realpath(pfad)).lower()}
+    namen = {name, os.path.basename(echter_pfad(pfad)).lower()}
     try:
         eintraege = lies_jsonl(transkript)
     except OSError:
@@ -404,7 +438,7 @@ def geschrieben_in_sitzung(transkript, pfad, erzeugende_befehle=None):
                 p = inp.get('file_path') or inp.get('notebook_path') or ''
                 geschrieben = {os.path.normcase(os.path.abspath(p)).replace('\\', '/')} if p else set()
                 if p and MUTATION != 'schreibziel-real-aus':
-                    geschrieben.add(os.path.normcase(os.path.realpath(p)).replace('\\', '/'))
+                    geschrieben.add(os.path.normcase(echter_pfad(p)).replace('\\', '/'))
                 if geschrieben & {ziel, ziel_real}:
                     return 'werkzeug'
             elif b.get('name') in ('Bash', 'PowerShell'):
@@ -1284,12 +1318,29 @@ def pruefe_inhalt(urteil, gegenstaende):
 
 # ---------------------------------------------------------------- Vorgang prüfen (3.6)
 
+def ist_vorgang(d):
+    return (os.path.isfile(os.path.join(d, 'sessionstate.md')) or os.path.isfile(os.path.join(d, 'STATE.md'))
+            or bool(re.match(r'^\d{4}-\d{2}-\d{2}-', os.path.basename(d))))
+
+
+def ist_vorgang_mit_stand(d):
+    return os.path.isfile(os.path.join(d, 'sessionstate.md')) or os.path.isfile(os.path.join(d, 'STATE.md'))
+
+
 def belegstand(ordner_liste):
-    """Alle Dateien in Belegordnern (belege, nachweis, messung*) unter den Vorgangsordnern."""
+    """Alle Dateien in Belegordnern (belege, nachweis, messung*) unter den Vorgangsordnern, ohne die Belegordner
+    eingeschlossener Vorgänge: Liegt ein Anlass in `decisions/` einer Domäne, ist die Domäne der Vorgangsordner, und
+    jede Messung eines ihrer rund 30 Unter-Vorgänge ließ das Urteil binnen Minuten verfallen (Innoform, 18.12.2026)."""
     erg = []
     for o in ordner_liste:
         for wurzel, dirs, dateien in os.walk(o):
             teile = os.path.relpath(wurzel, o).replace('\\', '/').split('/')
+            im_beleg = any(BELEGORDNER.match(t) for t in teile) and MUTATION != 'beleg-datum-aus'
+            if MUTATION != 'beleg-unter-aus':
+                # im Belegordner ist ein Datumsordner eine Messung (nachweis/2026-12-18-lauf/), nur ein Ordner mit
+                # eigenem Stand ist dort ein Vorgang (Abnahme Runde 3)
+                dirs[:] = [d for d in dirs if not (ist_vorgang_mit_stand(os.path.join(wurzel, d)) if im_beleg
+                                                   else ist_vorgang(os.path.join(wurzel, d)))]
             if any(BELEGORDNER.match(t) for t in teile):
                 erg.extend(os.path.join(wurzel, d).replace('\\', '/') for d in dateien)
     return sorted(erg)
@@ -1299,11 +1350,24 @@ def vorgangsordner(datei, wurzel):
     d = os.path.dirname(os.path.abspath(datei))
     w = norm(wurzel)
     while unter(d, wurzel) and norm(d) != w:
-        if (os.path.isfile(os.path.join(d, 'sessionstate.md')) or os.path.isfile(os.path.join(d, 'STATE.md'))
-                or re.match(r'^\d{4}-\d{2}-\d{2}-', os.path.basename(d))):
+        if ist_vorgang(d):
             return d
         d = os.path.dirname(d)
     return os.path.dirname(os.path.abspath(datei))
+
+
+def nur_kennung_neu(pfad, sha_gelesen):
+    """True, wenn sich die gelesene Datei nur um die vorgeschriebene Zeile `# Auftragsprüfung: <kennung>` geändert
+    hat: ohne diese Zeilen trägt sie den gelesenen SHA256 (Innoform, 18.12.2026, ap-20261218-094851-8206bb)."""
+    if MUTATION == 'kennung-gelesen-aus':
+        return False
+    try:
+        roh = open(pfad, 'rb').read()
+    except OSError:
+        return False
+    zeilen = roh.splitlines(keepends=True)
+    ohne = [z for z in zeilen if not KENNUNGSZEILE.match(z.decode('utf-8', 'replace').rstrip('\r\n'))]
+    return len(ohne) < len(zeilen) and sha_bytes(b''.join(ohne)) == sha_gelesen
 
 
 def frische_gruende(wurzel, ein, lauf):
@@ -1324,7 +1388,7 @@ def frische_gruende(wurzel, ein, lauf):
         rel = os.path.relpath(p, wurzel).replace('\\', '/') if unter(p, wurzel) else None
         if rel is None or FRISCHE_AUSNAHMEN.search(rel):
             continue
-        if sha_datei(p) != s:
+        if sha_datei(p) != s and not nur_kennung_neu(p, s):
             gruende.append('vom Prüfer gelesene Datei geändert: %s' % p)
     if MUTATION != 'neue-datei-aus':
         neu = sorted(set(belegstand(ein['vorgangsordner'])) - set(lauf.get('belegstand') or []))
@@ -1390,7 +1454,11 @@ def pruefe_rolle(wurzel, kennung, ein, rolle):
     # Herkunft (A8, A9)
     if MUTATION != 'herkunft-aus':
         if rolle == 'codex':
-            gruende += pruefe_codex_herkunft(lauf, urteil_roh)
+            try:
+                auftrag_roh = open(auftrag_pfad, 'rb').read()
+            except OSError:
+                auftrag_roh = None
+            gruende += pruefe_codex_herkunft(lauf, urteil_roh, auftrag_roh)
         else:
             prompt = open(os.path.join(vp, 'prompt-%s.txt' % rolle), 'r', encoding='utf-8', newline='').read()
             t = finde_subagent(lauf['sitzung'], lauf['agent'])
@@ -1424,7 +1492,20 @@ def codex_rollout_letzte(rollout):
     return text
 
 
-def pruefe_codex_herkunft(lauf, urteil_roh):
+def codex_rollout_auftrag(rollout):
+    """Text der letzten Nutzernachricht im Codex-Protokoll: bei `codex exec` der über stdin gesendete Auftrag, davor
+    stehen nur die AGENTS.md-Anweisungen (gemessen 18.12.2026, byte-gleich dem gesendeten Text)."""
+    text = None
+    for e in lies_jsonl(rollout):
+        p = e.get('payload') or {}
+        if e.get('type') == 'response_item' and p.get('type') == 'message' and p.get('role') == 'user':
+            text = ''.join(c.get('text', '') for c in p.get('content') or [] if isinstance(c, dict))
+    return text
+
+
+def pruefe_codex_herkunft(lauf, urteil_roh, auftrag_roh=None):
+    """Das Codex-Urteil gilt nur für den Auftrag, den Codex erhalten hat: die letzte Nutzernachricht im Protokoll ist
+    byte-gleich der heutigen Auftragsdatei, und deren SHA256 steht im Lauf (Abnahme Runde 1, Befund 1b)."""
     rollout = lauf.get('rollout')
     if not rollout or not os.path.isfile(rollout):
         kopie = lauf.get('rollout_kopie')
@@ -1436,6 +1517,11 @@ def pruefe_codex_herkunft(lauf, urteil_roh):
     letzte = codex_rollout_letzte(rollout)
     if letzte is None or letzte.encode('utf-8') != urteil_roh.rstrip(b'\n') and letzte.encode('utf-8') != urteil_roh:
         return ['Codex-Urteil ist nicht byte-gleich der Ausgabe im Codex-Protokoll']
+    if MUTATION != 'codex-auftrag-aus':
+        erhalten = codex_rollout_auftrag(rollout)
+        if auftrag_roh is None or erhalten is None or erhalten.encode('utf-8') != auftrag_roh \
+                or lauf.get('auftrag_sha256') != sha_bytes(auftrag_roh):
+            return ['Codex-Urteil gilt einem anderen Auftrag als der heutigen Auftragsdatei']
     return []
 
 
@@ -1464,7 +1550,7 @@ def pruefen(wurzel, kennung, befehl=None, fuer=None, cwd=None, wortlaut=None):
         if urteil is not None:
             g2, noetig = pruefe_inhalt(urteil, ein['gegenstaende'])
             gruende += g2
-            if noetig != 'ja' and not ueberstimmung_gueltig(wurzel, kennung):
+            if noetig != 'ja' and MUTATION != 'noetig-aus' and not ueberstimmung_gueltig(wurzel, kennung):
                 if fuer in ('freigabe', 'eingriff'):
                     gruende.append('Urteil Nötig: %s, keine gültige Überstimmung' % noetig)
     if fuer in ('freigabe', 'eingriff') and ein.get('blind') and MUTATION != 'rueckprobe-gilt-aus':
@@ -1473,6 +1559,8 @@ def pruefen(wurzel, kennung, befehl=None, fuer=None, cwd=None, wortlaut=None):
         try:
             bindung = lies_json(os.path.join(vp, 'bindung.json'))
         except (OSError, ValueError):
+            if MUTATION == 'bindung-fehlt-aus':
+                return (1 if gruende else 0), gruende
             return 1, gruende + ['Bindung fehlt']
         if fuer == 'freigabe' and bindung.get('art') != 'eingriff':
             gruende.append('Freigabe verlangt eine Bindung der Art eingriff')
@@ -1505,7 +1593,7 @@ def pruefen(wurzel, kennung, befehl=None, fuer=None, cwd=None, wortlaut=None):
             soll = os.path.join(vp, 'wortlaut.txt')
             try:
                 neu = erzeuge_wortlaut(wurzel, kennung)
-                if open(soll, 'rb').read() != neu.encode('utf-8'):
+                if MUTATION != 'wortlaut-neu-aus' and open(soll, 'rb').read() != neu.encode('utf-8'):
                     gruende.append('wortlaut.txt weicht von der Neuerzeugung ab')
             except (OSError, ValueError) as exc:
                 gruende.append('wortlaut.txt nicht neu erzeugbar (%s)' % exc)
@@ -1522,9 +1610,17 @@ def erzeuge_wortlaut(wurzel, kennung):
     urteil = lies_text(os.path.join(vp, 'urteil-auftragspruefer.md'))
     begr = feld(urteil, 'Begründung:') or ''
     rel = lambda n: os.path.relpath(os.path.join(vp, n), wurzel).replace('\\', '/')  # noqa: E731
+    noetig = wert(urteil, 'Nötig:')
+    if noetig == 'ja':
+        noetig_zeilen = ['Nötig: ja, weil %s (Urteil des Auftragsprüfers: %s)' % (begr, rel('urteil-auftragspruefer.md'))]
+    else:
+        # Überstimmung: ursprüngliches Urteil und Jürgens Überstimmung getrennt (Abnahme Runde 1, Codex 7)
+        ub = lies_json(os.path.join(vp, 'ueberstimmung.json'))
+        noetig_zeilen = ['Nötig laut Auftragsprüfer: %s, weil %s (%s)' % (noetig, begr, rel('urteil-auftragspruefer.md')),
+                         'Überstimmung: Jürgen per Sprachbeleg %s (%s)' % (ub.get('beleg'),
+                                                                         rel('wortlaut-ueberstimmung.txt'))]
     zeilen = [ART_ZEILE[ein.get('eingriff_art', 'betrieb')],
-              'Gegenstand: ' + ', '.join(ein['gegenstaende']),
-              'Nötig: ja, weil %s (Urteil des Auftragsprüfers: %s)' % (begr, rel('urteil-auftragspruefer.md')),
+              'Gegenstand: ' + ', '.join(ein['gegenstaende'])] + noetig_zeilen + [
               'Inspektor: %s (%s)' % (wert(lies_text(os.path.join(vp, 'urteil-inspektor.md')), 'Ausführung:'),
                                       rel('urteil-inspektor.md')),
               ('Codex: %s (%s)' % (wert(lies_text(os.path.join(vp, 'urteil-codex.md')), 'Ausführung:'),
@@ -1588,7 +1684,7 @@ TOKEN = re.compile(r'login\.microsoftonline|oauth2|/token\b|\$tok\w*\s*=|-Uri\s+
 # oder ohne Schalter, ist ein Leselauf (ADR-2026-12-15-224158, 4.4)
 SCHALTER = re.compile(r'\[switch\]\s*\$(\w+)', re.I)
 TOR = {'apply', 'ausfuehren', 'ausführen', 'anwenden', 'schreiben'}
-LESE_SCHALTER = {'plan', 'nurplan', 'trocken', 'trockenlauf', 'probelauf', 'selbstprobe', 'nurselbstprobe',
+LESE_SCHALTER = {'check', 'nurcheck', 'verify', 'plan', 'nurplan', 'trocken', 'trockenlauf', 'probelauf', 'selbstprobe', 'nurselbstprobe',
                  'nurpruefen', 'pruefen', 'prüfen', 'nurprüfen', 'lesetest', 'mutationen', 'mutationsprobe',
                  'ohnemutationen', 'mutanten', 'whatif', 'nurlesen', 'nurvergleich', 'vortest', 'vorpruefung',
                  'vorprüfung', 'vorher', 'nachher', 'lesen', 'gegenprobe', 'pruefedeckung', 'nachpruefen',
@@ -1605,14 +1701,15 @@ def leselauf(inhalt, teil):
     erklaert = {m.lower() for m in SCHALTER.findall(inhalt)}
     gesetzt = {sch for sch in erklaert
                if re.search(r'(?:^|\s)-' + re.escape(sch) + r'\b(?!\s*:\s*\$false)', teil, re.I)}
-    if gesetzt - LESE_SCHALTER:
+    lese = LESE_SCHALTER - {'check', 'nurcheck', 'verify'} if MUTATION == 'check-lesen-aus' else LESE_SCHALTER
+    if gesetzt - lese:
         return False
     if erklaert & TOR and MUTATION != 'torschalter-aus':
         return True
     if MUTATION == 'lesemodus-aus':
         return False
     # umgekehrtes Tor: das Skript schreibt ohne Schalter und liest mit einem erklärten Leseschalter (-DryRun, -Trocken)
-    if gesetzt & LESE_SCHALTER:
+    if gesetzt & lese:
         return True
     if re.search(r'\[string\]\s*\$Modus\b', inhalt, re.I):
         m = re.search(r'(?:^|\s)-Modus[\s:]+["\']?(\w+)', teil, re.I)
@@ -1666,6 +1763,37 @@ def ohne_fremde_heredocs(text):
     return '\n'.join(aus)
 
 
+NACHRICHT = re.compile(r"""(\s(?:-m|--message|--title|--body)(?:\s+|=))("(?:[^"\\]|\\.)*"|'[^']*')""", re.S)
+PS_HERESTRING = re.compile(r"""@(['"])[ \t]*\r?\n(.*?)\r?\n\1@""", re.S)
+PS_AUSFUEHREN = re.compile(r'\b(?:Invoke-Expression|iex|Invoke-Command)\b|\[scriptblock\]|ScriptBlock\]::Create', re.I)
+
+
+def herestring_fuehrt_aus(quote, innen):
+    """@"…"@ wertet $( ) beim Aufbau der Zeichenkette aus (Abnahme Runde 2, Fund 7); @'…'@ nie."""
+    return quote == '"' and '$(' in innen and MUTATION != 'herestring-ausdruck-aus'
+
+
+def ohne_nachrichtentext(text):
+    """Text, den ein Befehl nur als Nachricht oder Zeichenkette trägt, ist kein Befehl (Abnahme Runde 1, Kriterium 9):
+    Anführungstext nach -m, --message, --title, --body (bei -m nur mit Leerzeichen, ein Modulname hat keins) und der
+    Inhalt eines PowerShell-Here-Strings. Bleibt stehen, wenn er etwas ausführt: Befehlsersetzung $( ) oder ein nicht
+    maskierter Backtick in doppelten Anführungszeichen, ein Here-String in einem Befehl mit Invoke-Expression."""
+    def maske(m):
+        q = m.group(2)
+        innen = q[1:-1]
+        if q[0] == '"' and ('$(' in innen or re.search(r'(?<!\\)`', innen)):
+            return m.group(0)
+        if m.group(1).strip().startswith('-m') and m.group(1).strip() == '-m' and ' ' not in innen.strip():
+            return m.group(0)
+        return m.group(1) + q[0] * 2
+    if MUTATION != 'nachricht-aus':
+        text = NACHRICHT.sub(maske, text)
+    if MUTATION != 'ps-herestring-aus' and not PS_AUSFUEHREN.search(text):
+        text = PS_HERESTRING.sub(lambda m: m.group(0) if herestring_fuehrt_aus(m.group(1), m.group(2)) else
+                                 '@%s\n%s@' % (m.group(1), m.group(1)), text)
+    return text
+
+
 # Wert: in Anführungszeichen, oder ohne, dann auch mit Befehlsersetzung $( ... ) samt Leerzeichen darin
 # (S=$(cygpath -u "$TEMP")/x; gemessen 16.12.2026: 208 von 429 Lösch-Auslösungen hatten ein Variablenziel)
 ZUWEISUNG = re.compile(r'(?:^|[;&|\s])\$?(\w+)\s*=\s*(?:"([^"\n]*)"|\'([^\'\n]*)\'|'
@@ -1684,7 +1812,12 @@ def zuweisungen(text):
     if MUTATION != 'ps-zuweisung-aus':
         # PowerShell: $d = Join-Path $env:TEMP 'x' gilt bis zum Ende der Anweisung (gemessen 16.12.2026)
         for m in PS_ZUWEISUNG.finditer(text):
-            erg[m.group(1)] = m.group(2).strip()
+            v = m.group(2).strip()
+            # $sp='C:\...\Temp\...': der Wert ohne seine Anführungszeichen, sonst stehen sie nach dem Einsetzen in
+            # "$sp\x" mitten im Pfad (Stichprobe 1813)
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in '\'"':
+                v = v[1:-1]
+            erg[m.group(1)] = v
     return erg
 
 
@@ -1799,22 +1932,40 @@ DATEI_HERESTRING = re.compile(r'^([^\n]*(?:-Content|-Value|Set-Content|Add-Conte
 
 def ohne_kommentare(text):
     if MUTATION != 'herestring-aus':
-        text = DATEI_HERESTRING.sub(lambda m: m.group(1) + '\n' + m.group(2) + '@', text)
+        text = DATEI_HERESTRING.sub(lambda m: m.group(0) if herestring_fuehrt_aus(m.group(2), m.group(0)) else
+                                    m.group(1) + '\n' + m.group(2) + '@', text)
+    # jeder übrige Here-String ist Text, solange das Skript nichts per Invoke-Expression ausführt (Kriterium 9;
+    # gemessen 18.12.2026: $ReadmeBody = @'…pac solution import…'@ in Sync-UmlautTriggers.ps1)
+    text = ohne_nachrichtentext(text)
     text = re.sub(r'<#.*?#>', '', text, flags=re.S)
     return '\n'.join(re.sub(r'(^|\s)#.*$', r'\1', z) for z in text.split('\n'))
 
 
-FERN_INNEN = re.compile(r'^\s*(?:ssh\b(?:\s+-\S+(?:\s+(?!-)[^\s\'"]+)?)*\s+[^\s\'"-]\S*|(?:ba|z)?sh\s+-c)\s+(["\'])(.*)\1(?:\s*\d?>&?\S*)*\s*$',
-                        re.S)
+# nach dem Befehlstext dürfen Umleitungen folgen, auch eine Eingabe (< /tmp/x.tar, Stichprobe 1813)
+FERN_INNEN = re.compile(r'^\s*' + ('' if MUTATION == 'fern-vorsatz-aus' else
+                                     r'(?:(?:timeout|nohup|nice|time)(?:\s+-?\S+)?\s+)?') + r'(?:ssh\b(?:\s+-\S+(?:\s+(?!-)[^\s\'"]+)?)*\s+[^\s\'"-]\S*|(?:ba|z)?sh\s+-c)\s+(["\'])(.*)\1' +
+                        (r'(?:\s*\d?>&?\S*)*' if MUTATION == 'fern-umleitung-aus' else
+                         r'(?:\s*(?:\d?>&?|<)\s*\S*)*') + r'\s*$', re.S)
 
 
 def git_und_loeschen(befehl, cwd=None):
     """Anlässe der Git-Historie und des rekursiven Löschens (in jedem Repo, E2)."""
     anl = []
-    text = ohne_fremde_heredocs(befehl_normal(befehl))
+    text = ohne_nachrichtentext(ohne_fremde_heredocs(befehl_normal(befehl)))
     werte = zuweisungen(text)
     ort = cwd or ''
-    for t, vorlauf in [(t, v) for t, v in _zerlege(text) if not LESER.match(t)]:
+    stapel, schliesst = [], 0  # Orte vor einem cd in einer Unterschale ( … ), wiederhergestellt an ihrer Klammer
+    for t, vorlauf in _zerlege(text):
+        while schliesst > 0 and stapel and MUTATION != 'unterschale-aus':
+            ort, schliesst = stapel.pop(), schliesst - 1
+        ohne_ersetzung = re.sub(r'\$\((?:[^()]|\([^()]*\))*\)', '', t)
+        if MUTATION != 'klammer-zitat-aus':
+            ohne_ersetzung = re.sub(r'"(?:[^"\\]|\\.)*"|\'[^\']*\'', '', ohne_ersetzung)
+        schliesst = max(ohne_ersetzung.count(')') - ohne_ersetzung.count('('), 0)
+        if LESER.match(t):
+            continue
+        if re.match(r'^\s*\(\s*(?:cd|pushd|Set-Location|Push-Location)\b', t, re.I):
+            stapel.append(ort)
         fern = FERN_INNEN.match(t)
         if fern and MUTATION != 'fern-innen-aus':
             # ssh host 'cd /tmp/x && rm -rf y', bash -c "...": der Befehlstext wird für sich ausgewertet
@@ -1823,37 +1974,163 @@ def git_und_loeschen(befehl, cwd=None):
                 else fern.group(2)
             anl += [a for a in git_und_loeschen(innen) if a not in anl]
             continue
+        t_roh = t
         t = setze_ein(t, werte)
-        cd = re.match(r'^\s*(?:cd|Set-Location|pushd|Push-Location)\s+["\']?([^"\';&|]+?)["\']?\s*$', t, re.I)
+        # auch in einer Unterschale oder einem Block: (cd "$WT" && git …), Stichprobe 1814
+        vor = r'^\s*' if MUTATION == 'cd-klammer-aus' else r'^\s*[({]?\s*'
+        cd = re.match(vor + r'(?:cd|Set-Location|pushd|Push-Location)\s+["\']?([^"\';&|]+?)["\']?\s*$', t, re.I)
+        if not cd and MUTATION != 'cd-anfuehrung-aus':
+            # Ziel mit Anführungszeichen im Wert (cd "$(cygpath -u "$TEMP")/x" nach Einsetzen einer Variablen)
+            cd = re.match(vor + r'(?:cd|Set-Location|pushd|Push-Location)\s+(.+?)\s*$', t, re.I | re.S)
         if cd:
-            ort = cd.group(1)
+            ziel = cd.group(1).strip().strip('"\'')
+            # relativer Wechsel bleibt unter dem bisherigen Ort (cd scratchpad; cd inspektor2), Stichprobe 1812
+            if '..' in re.split(r'[\\/]', ziel):
+                # ein Schritt nach oben kann den Temp-Ort verlassen: nur ein fester Pfad ohne Variable wird
+                # normalisiert (cd /tmp/s/n2 … cd ..), sonst ist der Ort unbekannt und im Zweifel gesperrt
+                fest = ort and not re.search(r'[$%`]', ort + ziel) and MUTATION != 'cd-hoch-fest-aus'
+                ort = posixpath.normpath(ziel.replace('\\', '/') if re.match(r'^(?:/|[A-Za-z]:)', ziel) else
+                                         ort.replace('\\', '/').rstrip('/') + '/' + ziel.replace('\\', '/')) if fest else ''
+            elif ort and MUTATION != 'cd-relativ-aus' and not re.match(r'^(?:[/\\~$%]|[A-Za-z]:)', ziel):
+                ort = ort.rstrip('/\\') + '/' + ziel
+            else:
+                ort = ziel
             continue
-        gc = re.search(r'\bgit\s+-C\s+["\']?([^"\'\s]+)', t)
-        if TEMPORAER.search(gc.group(1) if gc else ort) and MUTATION != 'temp-ort-aus':
+        # git -C <wort>: ein Wort samt Befehlsersetzung ($(cygpath -m "$LOCALAPPDATA/Temp/…")/wt, Stichprobe 1813)
+        gc = re.search(r'\bgit\s+-C\s+["\']?([^"\'\s]+)', t) if MUTATION == 'git-c-wort-aus' else re.search(
+            r'\bgit\s+-C\s+((?:\$\((?:[^()]|\([^()]*\))*\)|"[^"]*"|\'[^\']*\'|[^\s"\'])+)', t)
+        # Die Temp-Ausnahme des Arbeitsverzeichnisses gilt nur für Git (Wegwerf-Repos); Löschziele werden unten
+        # einzeln beurteilt (Codex-Schlussprüfung Paket 1, Befund 2)
+        temp_ort = bool(TEMPORAER.search(ort or ''))
+        if temp_ort and MUTATION == 'temp-ort-loescht-mit':
             continue
-        for m, n in GIT_HISTORIE:
-            if re.search(m, t):
-                anl.append(n)
-        r = GIT_RESTORE.search(t)
-        if r and '--staged' not in r.group(1) and '-S' not in r.group(1).split() and MUTATION != 'restore-aus':
-            anl.append('git restore ohne --staged')
+        if not (TEMPORAER.search(gc.group(1) if gc else ort) and MUTATION != 'temp-ort-aus'):
+            for m, n in GIT_HISTORIE:
+                if re.search(m, t):
+                    anl.append(n)
+            r = GIT_RESTORE.search(t)
+            if r and '--staged' not in r.group(1) and '-S' not in r.group(1).split() and MUTATION != 'restore-aus':
+                anl.append('git restore ohne --staged')
         lm = LOESCHEN.search(t)
         ohne_ziel = lm and not re.sub(r'(?:^|\s)-\w+(?::\S+)?', ' ', re.sub(
             r'(?:^|\s)-(?:ErrorAction|WarningAction|InformationAction|ErrorVariable|Filter|Include|Exclude)\s+\S+', ' ',
             lm.group(1) or '', flags=re.I)).strip(' })\t')
-        if lm and ohne_ziel and vorlauf and MUTATION != 'pipe-temp-aus' and \
-                TEMPORAER.search(setze_ein(' | '.join(vorlauf), werte)):
+        if lm and ohne_ziel and vorlauf and MUTATION != 'pipe-temp-aus' and quelle_temporaer(vorlauf, werte, temp_ort):
             continue  # Get-ChildItem $env:TEMP ... | Remove-Item -Recurse: das Ziel kommt aus dem Temp-Ort
-        # Temp-Merkmal im ganzen Rest des Teilbefehls: ein eingesetzter Wert kann ; | & enthalten
-        if lm and not TEMPORAER.search(t[lm.start():]) and not ERZEUGT.search(lm.group(1) or ''):
+        # Jedes Ziel für sich: ein Temp-Ziel nimmt ein Nachbarziel nicht mit (Codex-Schlussprüfung Paket 1, Befund 3);
+        # der Rest des Teilbefehls zählt mit, weil ein eingesetzter Wert ; | & enthalten kann
+        if lm and not ERZEUGT.search(lm.group(1) or '') and not alle_ziele_temporaer(_loesch_rest(t_roh, t, lm), temp_ort, werte):
             anl.append('rekursives Löschen außerhalb des Temp-Ordners')
     return anl
+
+
+# samt den Kurzformen -EA, -WA, -IA, -EV (Stichprobe 1814: Remove-Item … $dir -EA SilentlyContinue)
+LOESCH_WERTPARAM = re.compile(r'(?:^|\s)-(?:ErrorAction|WarningAction|InformationAction|ErrorVariable|Filter|Include|'
+                              r'Exclude' + ('' if MUTATION == 'ea-alias-aus' else '|EA|WA|IA|EV') + r')\s+\S+', re.I)
+
+
+def _loesch_rest(t_roh, t, lm):
+    """Rest des Teilbefehls ab den Löschzielen, ungeschmälert vor dem Einsetzen der Variablen (die Ziele werden
+    einzeln eingesetzt, damit ein Wert mit Leerzeichen wie `Join-Path $env:TEMP x` ein Ziel bleibt)."""
+    lr = LOESCHEN.search(t_roh)
+    if lr and MUTATION != 'remove-item-ziele-aus':
+        # Remove-Item nennt seine Ziele oft vor -Recurse ("$sp\x" -Recurse): alles nach dem Befehlsnamen zählt
+        ri = re.match(r'Remove-Item\b', t_roh[lr.start():], re.I)
+        if ri:
+            return t_roh[lr.start() + ri.end():]
+    return t_roh[lr.start(1):] if lr else t[lm.start(1):]
+
+
+# Optionen, deren Wert kein Ort ist: PowerShell ohne Rücksicht auf die Schreibweise (-Path und -LiteralPath sind Orte),
+# find nur in einem Teilstück, das mit find beginnt, und nur klein geschrieben (Abnahme Runde 4: -path traf -Path)
+PS_WERTOPTION = re.compile(r'^-(?:Filter|Include|Exclude|Depth|Attributes)$', re.I)
+FIND_WERTOPTION = re.compile(r'^-(?:name|iname|type|maxdepth|mindepth|mtime|mmin|newer|size|regex|iregex|path|ipath|'
+                             r'perm|user|group)$')
+
+
+def ist_wertoption(vor, seg):
+    if PS_WERTOPTION.match(vor):
+        return True
+    if MUTATION == 'find-option-aus':
+        return bool(re.match(FIND_WERTOPTION.pattern, vor, re.I))
+    return bool(FIND_WERTOPTION.match(vor)) and bool(re.match(r'^\s*(?:\S*/)?find\b', seg))
+
+
+def quelle_temporaer(vorlauf, werte, temp_ort=False):
+    """Get-ChildItem $env:TEMP\\x, C:\\daten | Remove-Item: jeder Pfad der Quelle muss temporär sein, ein Temp-Treffer
+    nimmt die übrigen nicht mit (Abnahme Runde 2, Fund 3). Ein Wort ohne Pfadzeichen (-Filter-Wert, Muster von find)
+    ist kein Ort."""
+    text = setze_ein(' | '.join(vorlauf), werte)
+    if MUTATION == 'quelle-einzeln-aus':
+        return bool(TEMPORAER.search(text))
+    if not TEMPORAER.search(text):
+        return False
+    gewertet = 0
+    for seg in vorlauf:
+        e = setze_ein(seg, werte)
+        # Kommas bleiben eigene Wörter: -Include *.tmp, $env:TEMP ist eine Werteliste der Option (Abnahme Runde 4)
+        worte = re.findall(r',|(?:\$\((?:[^()]|\([^()]*\))*\)|"[^"]*"|\'[^\']*\'|[^\s,"\'])+', e)[1:]
+        erwarte_wert = letzter_wert = False
+        for w in worte:
+            if w == ',':
+                erwarte_wert = letzter_wert
+                continue
+            w = w.replace('"', '').replace("'", '')
+            if erwarte_wert:
+                erwarte_wert, letzter_wert = False, True
+                continue
+            letzter_wert = False
+            if w.startswith('-'):
+                erwarte_wert = ist_wertoption(w, seg)
+                continue
+            gewertet += 1
+            if not re.search(r'[\\/$%~:]', w):
+                # relativer Ort (Get-ChildItem daten, $env:TEMP\\x): temporär nur im Temp-Arbeitsverzeichnis
+                if temp_ort or MUTATION == 'quelle-relativ-aus':
+                    continue
+                return False
+            if re.search(r'(?:^|[\\/])\.\.(?:[\\/]|$)', w) or not TEMPORAER.search(w):
+                return False
+    # ohne ein gewertetes Ortswort trägt nur ein Optionswert den Temp-Text (-Exclude $env:TEMP): kein Beleg
+    return gewertet > 0 or MUTATION == 'quelle-ort-aus'
+
+
+def alle_ziele_temporaer(rest, temp_ort=False, werte=None):
+    """True nur, wenn jedes Löschziel im Rest des Teilbefehls eindeutig temporär ist: Temp-Merkmal im Ziel selbst,
+    ein Build-Ordner, oder ein relativer Pfad bei einem Arbeitsverzeichnis im Temp-Ort. Ohne erkennbares Ziel False."""
+    if MUTATION == 'ziele-einzeln-aus':
+        return bool(TEMPORAER.search(setze_ein(rest, werte) if werte else rest))
+    ohne = LOESCH_WERTPARAM.sub(' ', rest)
+    ziele = []
+    # ein Shell-Wort ist eine zusammenhängende Folge gequoteter und ungequoteter Teile ("$T"/p-* ist ein Ziel)
+    # eine Befehlsersetzung $( … ) gehört samt Leerzeichen zum Wort (/tmp/k-$(date +%s), Stichprobe 1813)
+    wort = r'(?:"[^"]*"|\'[^\']*\'|[^\s,"\'])+' if MUTATION == 'ersetzung-ziel-aus' else \
+        r'(?:\$\((?:[^()]|\([^()]*\))*\)|"[^"]*"|\'[^\']*\'|[^\s,"\'])+'
+    for tok in re.findall(wort, ohne):
+        tok = tok.replace('"', '').replace("'", '').strip(' })(\t')
+        if not tok or re.match(r'^-\w+(?::\S*)?$', tok) or tok in ('2>&1', '>', '>>', '2>'):
+            continue
+        ziele.append(tok)
+    if not ziele:
+        return False
+    for z in ziele:
+        e = setze_ein(z, werte) if werte else z
+        if re.search(r'(?:^|[\\/])\.\.(?:[\\/]|$)', e) and MUTATION != 'ziel-hoch-aus':
+            return False  # /tmp/../daten verlässt den Temp-Ort
+        if TEMPORAER.search(e) or ERZEUGT.search(e):
+            continue
+        absolut = re.match(r'^(?:[A-Za-z]:|[\\/]|~|\$HOME\b|\$env:USERPROFILE|\$PWD\b|\$\(pwd\)|\.\.)', e, re.I)
+        unaufgeloest = re.search(r'[$%`]', e) and MUTATION != 'unaufgeloest-aus'
+        if temp_ort and not absolut and not unaufgeloest and MUTATION != 'temp-ort-loeschen-aus':
+            continue
+        return False
+    return True
 
 
 def grunderkennung(befehl, cwd=None, wurzel=None):
     """Anlässe (leere Liste: kein Eingriff) ohne Innoform-Serverbezug, dazu Git-Historie und Löschen."""
     anl = git_und_loeschen(befehl, cwd)
-    bef = ohne_fremde_heredocs(befehl_normal(befehl))
+    bef = ohne_nachrichtentext(ohne_fremde_heredocs(befehl_normal(befehl)))
     aktive = [t for t in teilbefehle(bef) if not LESER.match(t)]
     if MUTATION != 'py-argument-aus':
         # python skript.py "Text": Argumente in Anführungszeichen sind Daten des Skripts, kein Befehl
@@ -1905,7 +2182,46 @@ def ueberstimmung_gueltig(wurzel, kennung):
         neu = wortlaut_ueberstimmung(wurzel, kennung).encode('utf-8')
     except (OSError, ValueError, KeyError):
         return False
-    return bool(u.get('beleg')) and sha_bytes(datei) == u.get('wortlaut_sha256') == sha_bytes(neu)
+    return bool(u.get('beleg')) and sha_bytes(datei) == u.get('wortlaut_sha256') == sha_bytes(neu) \
+        and beleg_eingeloest(u.get('beleg'), datei.decode('utf-8'))
+
+
+def beleg_eingeloest(beleg, wortlaut):
+    """Liest den Sprachbeleg einer Überstimmung nach, ohne ihn zu verbrauchen (Abnahme Runde 1, Befund 1a): Auftrag
+    im Freigabeordner angenommen mit Freigabebeleg, unverändert, Art aktion, Wortlaut gleich, Protokollzeile
+    `freigabe:ausgefuehrt` mit Kennung und Prüfsumme, und von `ueberstimmen` genau einmal verbraucht. Jede Störung
+    heißt: nicht belegt."""
+    if MUTATION == 'ueberstimmung-beleg-aus':
+        return True
+    try:
+        import sys
+        p = os.path.join(claudecode_klon(), 'werkzeuge', 'sprachzugang')
+        if p not in sys.path:
+            sys.path.insert(0, p)
+        import freigabe as fg
+        k = (beleg or '').strip().lower()
+        if not fg.KENNUNG.fullmatch(k):
+            return False
+        f = fg.finde(k)
+        if f is None or f[0] != 'angenommen':
+            return False
+        g = fg.unveraendert(f[1])
+        if g is None:
+            return False
+        daten = g[0]
+        if daten.get('art') != 'aktion' or daten.get('text') != wortlaut.replace('\r\n', '\n'):
+            return False
+        erg = json.loads((fg._lesen(f[1] / 'ergebnis.json', 'Ergebnis lesen', k) or b'').decode('utf-8'))
+        if erg.get('zustand') != 'angenommen' or erg.get('detail') != fg.BELEG_DETAIL:
+            return False
+        if not fg.verbrauch(k).exists():
+            return False
+        log = os.environ.get('SPRACHZUGANG_LOG') or str(fg.WURZEL.parent / 'werkzeuge.log')
+        marke, summe = '"kennung": "%s"' % k, '"summe": "%s"' % daten['pruefsumme'][:16]
+        with open(log, encoding='utf-8', errors='replace') as fh:
+            return any(' freigabe:ausgefuehrt ' in z and marke in z and summe in z for z in fh)
+    except Exception:  # noqa: BLE001 - nicht feststellbar heißt nicht belegt
+        return False
 
 
 def wortlaut_ueberstimmung(wurzel, kennung):
@@ -1927,7 +2243,10 @@ def freigabe_grund(pfad, text, cwd=None, wurzel=None):
     """4.2 und 5: None, wenn ein Wortlaut für `aktion` und `beleg-pruefen` zulässig ist, sonst der Grund."""
     erste = text.replace('\r\n', '\n').split('\n', 1)[0].strip()
     if erste in ART_FREI:
-        if MUTATION != 'stichwort-aus' and (STICHWORT.search(text) or grunderkennung(text, cwd, wurzel)):
+        # dieselbe repoabhängige Erkennung wie am Befehl, in beiden Lesarten (Abnahme Runde 1, Codex 5)
+        erkannt = grunderkennung(text, cwd, wurzel) if MUTATION == 'freigabe-erkennung-aus' else (
+            erkennung('Bash', text, cwd, wurzel) or erkennung('PowerShell', text, cwd, wurzel))
+        if (MUTATION != 'stichwort-aus' and STICHWORT.search(text)) or erkannt:
             return 'Der Wortlaut mit %s enthält Merkmale eines Eingriffs.' % erste
         return None
     teile = norm(pfad).split('/')
