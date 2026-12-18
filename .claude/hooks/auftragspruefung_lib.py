@@ -1529,7 +1529,14 @@ def nur_kennung_neu(pfad, sha_gelesen):
     except OSError:
         return False
     zeilen = roh.splitlines(keepends=True)
+    bom = b'\xef\xbb\xbf'
+    # eine Byte-Order-Mark vor der eingefügten ersten Zeile gehört zur Datei, nicht zur Kennungszeile (Innoform 18.12.)
+    erste_bom = bool(zeilen) and zeilen[0].startswith(bom) and MUTATION != 'kennung-bom-aus'
+    if erste_bom:
+        zeilen[0] = zeilen[0][len(bom):]
     ohne = [z for z in zeilen if not KENNUNGSZEILE.match(z.decode('utf-8', 'replace').rstrip('\r\n'))]
+    if erste_bom:
+        ohne = [bom + ohne[0]] + ohne[1:] if ohne else [bom]
     return len(ohne) < len(zeilen) and sha_bytes(b''.join(ohne)) == sha_gelesen
 
 
