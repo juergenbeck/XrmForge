@@ -21,7 +21,7 @@ import subprocess
 VERSION = 1
 ORDNER = '.auftragspruefung'
 ROH = 'auftragspruefung-roh'
-ROLLEN = ('auftragspruefer', 'inspektor', 'codex', 'fehlalarm')
+ROLLEN = ('auftragspruefer', 'inspektor', 'codex', 'fehlalarm', 'entscheid')
 NOETIG_WERTE = ('ja', 'nein', 'offen', 'Kriterium präzisieren', 'kein Auftrag')
 HERKUNFT_ARTEN = ('(i) Wortlaut eines Auftraggebers', '(ii) gemessenes Risiko', '(iii) nur abgeleitet')
 ABSCHNITTE = ('## 1. Auftrag oder Risiko', '## 2. Ist ein Eingriff nötig?', '## 3. Kleinster Wirkbereich',
@@ -97,8 +97,21 @@ def sha_datei(pfad):
 
 
 def lies_text(pfad):
-    with open(pfad, 'r', encoding='utf-8', newline='') as f:
-        return f.read()
+    """Text einer Datei als UTF-8; nicht dekodierbare Bytes (etwa pwsh-Ausgabe in Codepage 850 in einem Nachweis,
+    ein Skript in ANSI) werden ersetzt statt abzubrechen, beim Anlegen und beim Prüfen gleich (Befund Innoform
+    18.12.2026, ADR Nachtrag 26)."""
+    with open(pfad, 'rb') as f:
+        roh = f.read()
+    # UTF-16 (PowerShell-Ausgabe, Skripte aus Windows PowerShell) nach Byte-Order-Mark oder Nullbytes dekodieren,
+    # sonst wäre ein Eingriff im Skript für die Erkennung unlesbar (Codex n26-n27 Lauf 1)
+    kod = 'utf-8'
+    if MUTATION != 'utf16-aus':
+        if roh[:2] in (b'\xff\xfe', b'\xfe\xff'):
+            kod = 'utf-16'
+        elif b'\x00' in roh[:4000] and len(roh) % 2 == 0:
+            kod = 'utf-16-le'
+    text = roh.decode(kod, errors='strict' if MUTATION == 'lesen-ersatz-aus' else 'replace')
+    return text.replace('\r\n', '\n').replace('\r', '\n') if kod != 'utf-8' else text
 
 
 def lies_json(pfad):
@@ -233,20 +246,155 @@ def befehl_normal(befehl):
 PS1 = re.compile(r'''(?:"([^"\n]+?\.ps1)"|'([^'\n]+?\.ps1)'|([^\s"'`|;&<>()]+?\.ps1))(?![\w.])''', re.I)
 
 
-def ps1_aus(befehl, cwd, wurzel):
-    """Jede im Befehl genannte .ps1, aufgelöst gegen cwd und Repo-Wurzel: {nennung: absoluter pfad oder None}."""
+CD_WECHSEL = re.compile(r'(?:^|&&|\|\||[;&|({\n]|(?<![\w-])(?:then|else|do))\s*(cd|pushd|Set-Location|sl|chdir|Push-Location|popd|Pop-Location)'
+                        r'\b(?:\s+/d)?(?:\s+-(?:Literal)?Path)?(?:[ \t]+("[^"\n]*"|\'[^\'\n]*\'|[^\s;&|)}]+))?', re.I)
+ANDERER_WECHSEL = re.compile(r'(?-i:\benv\b[^;&|\n]*\s(-C|--chdir)\b)|-WorkingDirectory\b', re.I)
+
+
+def _zitate(text):
+    """Bereiche in Anführungszeichen [(anfang, ende)], die Anführungszeichen eingeschlossen."""
+    erg, q, start = [], None, 0
+    for i, ch in enumerate(text):
+        if q:
+            if ch == q and not (q == '"' and i and text[i - 1] in '\\`'):
+                erg.append((start, i + 1))
+                q = None
+        elif ch in '"\'':
+            q, start = ch, i
+    if q:
+        erg.append((start, len(text)))
+    return erg
+
+
+def _orte(text, cwd, alle=False):
+    """(besuchte, ende, gewechselt): Verzeichnisse, die der Befehlstext nacheinander betritt, das Verzeichnis am
+    Ende des Texts und ob er überhaupt wechselt. Ein Ziel mit Variable, popd, cd ohne Ziel und ein relatives Ziel
+    nach unbekanntem Ort ergeben None. Ein `cd` in Anführungszeichen ist Text (Nachabnahme Nachtrag 26); ein
+    Wechsel in einer Klammer endet mit ihr oder (PowerShell) nicht, der Ort danach ist deshalb unbekannt. Mit
+    `alle` (Erkennung, sichere Seite) zählt jeder Wechsel, auch in Anführungszeichen und Klammern."""
+    zit = [] if (alle or MUTATION == 'cd-zitat-aus') else _zitate(text)
+    drin = lambda i: any(x <= i < y for x, y in zit)
+    ereignisse = [(m.start(1), 'cd', m) for m in CD_WECHSEL.finditer(text) if not drin(m.start(1))]
+    if not alle and MUTATION != 'cd-unterschale-aus':
+        ereignisse += [(i, ch, None) for i, ch in enumerate(text) if ch in '(){}' and not drin(i)]
+    if not alle and MUTATION != 'cd-bedingt-aus':
+        # if … then … fi, Schleifen: ein Wechsel im Zweig gilt danach als unbekannt (Codex n26-n27 Lauf 1)
+        ereignisse += [(m.start(), '(' if m.group(1) in ('then', 'do') else ')', None)
+                       for m in re.finditer(r'(?<![\w$-])(then|do|fi|done)(?![\w-])', text) if not drin(m.start())]
+    if not alle and MUTATION != 'cd-und-aus':
+        # a && cd b: läuft nur, wenn a gelingt; nach dem Ende der Kette (; oder Zeilenende) ist der Ort unbekannt,
+        # außer a ist selbst ein Wechsel (Nachabnahme Runde 2)
+        for i, art, m in list(ereignisse):
+            if art != 'cd' or not m.group(0).lstrip().startswith('&&'):
+                continue
+            vorher = re.split(r';|\n|&&|\|\||[({]', text[:m.start() + m.group(0).index('&&')])[-1]
+            if re.match(r'\s*(cd|pushd|Set-Location|sl|chdir|Push-Location)\b', vorher, re.I):
+                continue
+            ende = next((j for j in range(m.end(), len(text)) if text[j] in ';\n' and not drin(j)), None)
+            if ende is not None:
+                ereignisse.append((ende, 'ende', None))
+    besucht, ort, stapel, gewechselt = [], cwd, [], False
+    for i, art, m in sorted(ereignisse, key=lambda e: e[0]):
+        if art == 'ende':
+            ort = None
+            continue
+        if art in '({':
+            stapel.append([ort, False])
+            continue
+        if art in ')}':
+            if stapel:
+                alt, innen = stapel.pop()
+                ort = None if innen else alt
+            continue
+        gewechselt = True
+        for f in stapel:
+            f[1] = True
+        ziel = (m.group(2) or '').strip('"\'')
+        if m.group(1).lower() in ('popd', 'pop-location') or not ziel or ziel == '-' or re.search(r'[$%`]', ziel):
+            ort = None
+        else:
+            if os.name == 'nt':
+                ziel = re.sub(r'^/([a-zA-Z])(?=/|$)', lambda x: x.group(1) + ':', ziel)  # Git Bash: /c/x
+            ziel = os.path.expanduser(ziel)
+            ort = os.path.normpath(ziel if os.path.isabs(ziel) else os.path.join(ort, ziel)) if \
+                (os.path.isabs(ziel) or ort) else None
+        if not alle and m.group(0).lstrip().startswith('||') and MUTATION != 'cd-bedingt-aus':
+            ort = None  # a || cd b: ob gewechselt wird, hängt vom Ergebnis ab
+        besucht.append(ort)
+    return besucht, ort, gewechselt
+
+
+def skript_kandidaten(nennung, text, pos, cwd, wurzel):
+    """Orte, an denen ein im Befehl genanntes Skript liegt: ohne Verzeichniswechsel davor cwd und Repo-Wurzel; nach
+    einem `cd` mit festem Ziel nur dieses Ziel, nach einem nicht bestimmbaren Wechsel keiner (dann „nicht
+    gefunden“ statt einer gleichnamigen fremden Datei). Befund Innoform 18.12.2026: der Fehlalarm-Weg übersah `cd`
+    im Befehl, dem Prüfer fehlten die Skripte (ADR Nachtrag 26)."""
+    if os.path.isabs(nennung):
+        return [nennung]
+    vor = text[:pos]
+    _, ort, gewechselt = _orte(vor, cwd)
+    if MUTATION == 'skript-cd-aus' or not (gewechselt or ANDERER_WECHSEL.search(vor)):
+        return [os.path.join(b, nennung) for b in (cwd, wurzel) if b]
+    if ANDERER_WECHSEL.search(vor):
+        ort = None
+    return [os.path.join(ort, nennung)] if ort else []
+
+
+def ohne_befehlskommentar(text):
+    """Kommentare (`#` am Zeilenanfang oder nach Leerraum, außerhalb von Anführungszeichen) durch Leerzeichen
+    ersetzt, Länge und Positionen bleiben; ein Pfad im Kommentar ist kein Skriptaufruf (Befund Innoform
+    18.12.2026: Kommentar mit Serverpfad ergab „Skript nicht gefunden“)."""
+    if MUTATION == 'befehl-kommentar-aus':
+        return text
+    zit = _zitate(text)
+    aus = list(text)
+    i = 0
+    while i < len(text):
+        if text[i] == '#' and (i == 0 or text[i - 1] in ' \t\n') and not any(x <= i < y for x, y in zit):
+            j = text.find('\n', i)
+            j = len(text) if j < 0 else j
+            aus[i:j] = ' ' * (j - i)
+            i = j
+        i += 1
+    return ''.join(aus)
+
+
+def ps1_aus(befehl, cwd, wurzel, _vor=''):
+    """Jede im Befehl genannte .ps1, aufgelöst im Verzeichnis, in dem sie läuft (cwd und Repo-Wurzel, nach einem
+    `cd` dessen Ziel): {nennung: absoluter pfad oder None}. `_vor` ist der Befehlstext vor einer eingebetteten
+    Befehlszeichenkette, damit ein `cd` davor auch innen gilt."""
     erg = {}
-    for m in PS1.finditer(befehl_normal(befehl)):
+    text = _vor + ohne_befehlskommentar(befehl_normal(befehl))
+    for m in PS1.finditer(text, len(_vor)):
         nennung = next(g for g in m.groups() if g)
-        kandidaten = [nennung] if os.path.isabs(nennung) else [os.path.join(b, nennung) for b in (cwd, wurzel) if b]
+        kandidaten = skript_kandidaten(nennung, text, m.start(), cwd, wurzel)
         gefunden = next((os.path.normpath(k) for k in kandidaten if os.path.isfile(k)), None)
         if gefunden is None and m.group(3) is None and re.search(r'[;|&{]', nennung) and \
                 MUTATION != 'ps1-innen-aus':
             # ganzer Befehlstext in Anführungszeichen ("./a.ps1; ./b.ps1"): jedes Skript darin einzeln binden
-            erg.update(ps1_aus(re.sub(r'^\s*[&.]\s+', '', nennung.replace('"', ' ').replace("'", ' ')), cwd, wurzel))
+            erg.update(ps1_aus(re.sub(r'^\s*[&.]\s+', '', nennung.replace('"', ' ').replace("'", ' ')), cwd, wurzel,
+                               _vor=text[:m.start()] + '\n'))
             continue
-        erg[nennung] = gefunden
+        schluessel, n = nennung, 1
+        # dieselbe Nennung kann nach einem Wechsel eine zweite Datei sein: jede Fundstelle bleibt gebunden
+        while schluessel in erg and erg[schluessel] != gefunden and MUTATION != 'gleichnamig-aus':
+            n += 1
+            schluessel = '%s (%d)' % (nennung, n)
+        erg[schluessel] = gefunden
     return erg
+
+
+def skripte_ohne_inhalt(skripte):
+    """Relativ genannte Skripte ohne Hash: ihr Inhalt war für die Prüfer nicht sichtbar, und ein fehlender Hash
+    passte bei jedem Inhalt (Codex n26-n27 Lauf 1). Ein absoluter Pfad, der hier fehlt, liegt auf dem Zielsystem."""
+    return sorted(n for n, h in skripte.items() if h is None and not os.path.isabs(re.sub(r' \(\d+\)$', '', n)))
+
+
+def alle_skriptorte(befehl, cwd, wurzel):
+    """Für die Erkennung (sichere Seite: lieber ein Skript mehr lesen): cwd, Repo-Wurzel und jedes feste Ziel eines
+    `cd` im Befehl."""
+    orte = [cwd, wurzel] + ([] if MUTATION == 'skript-cd-aus' else _orte(befehl_normal(befehl), cwd, alle=True)[0])
+    return [o for i, o in enumerate(orte) if o and o not in orte[:i]]
 
 
 def skript_hashes(befehl, cwd, wurzel):
@@ -697,7 +845,8 @@ def pruefe_lauf(sitzung, agent, auftrag_pfad, prompt, blind=None, eintraege=None
         elif soll and MUTATION != 'ganz-gelesen-aus' and not set(range(1, soll + 1)) <= gesehen:
             gruende.append('Auftragsdatei nur teilweise gelesen (%d von %d Zeilen)' % (
                 len(gesehen & set(range(1, soll + 1))), soll))
-    if os.path.basename(auftrag_pfad) == 'auftrag-inspektor.md' and MUTATION != 'vorgang-lesen-aus':
+    if os.path.basename(auftrag_pfad) in ('auftrag-inspektor.md', 'auftrag-entscheid.md' if MUTATION != \
+            'entscheid-lesen-aus' else '') and MUTATION != 'vorgang-lesen-aus':
         v = vorgang_gelesen(eintraege, auftrag_pfad)
         if v:
             gruende.append('Prüfer las Dateien des Vorgangs unter %s (Antworten des Erbauers): %s' % (
@@ -1148,12 +1297,22 @@ def werte_fehlalarm(ein, befehl, skripte, anlaesse):
 
 
 VORLAGE_JE_ROLLE = {'auftragspruefer': 'auftragspruefer-eingriff.md', 'inspektor': 'inspektor-eingriff.md',
-                    'codex': 'codex-eingriff.md', 'fehlalarm': 'auftragspruefer-wirkung.md'}
+                    'codex': 'codex-eingriff.md', 'fehlalarm': 'auftragspruefer-wirkung.md',
+                    'entscheid': 'inspektor-codex-entscheid.md'}
+
+
+def vorlage_name(ein, rolle):
+    """Vorlage einer Rolle für diesen Vorgang. Codex: die Fassung, mit der `ausfuehrung` den Auftrag erzeugte
+    (Nachtrag 27: `codex-eingriff-2.md` mit nummerierten Befunden; ältere Vorgänge behalten ihre Fassung, sonst
+    verlören laufende Urteile ihre Neuerzeugung)."""
+    if rolle == 'codex':
+        return (ein.get('ausfuehrung') or {}).get('codex_vorlage') or VORLAGE_JE_ROLLE['codex']
+    return VORLAGE_JE_ROLLE[rolle]
 
 
 def erzeuge_auftrag(wurzel, ein, rolle):
     """Auftragsdatei aus Eingaben und Vorlage (byte-gleich wiederholbar). Gibt (text, vorlagen_sha) zurück."""
-    name = VORLAGE_JE_ROLLE[rolle]
+    name = vorlage_name(ein, rolle)
     text, vsha = vorlage(name)
     if rolle == 'auftragspruefer':
         werte = werte_eingriff(ein, wurzel)
@@ -1163,6 +1322,10 @@ def erzeuge_auftrag(wurzel, ein, rolle):
         vp = vorgang_pfad(wurzel, ein['kennung'])
         werte = werte_ausfuehrung(ein, wurzel, lies_text(os.path.join(vp, 'urteil-auftragspruefer.md')),
                                   lies_text(os.path.join(vp, 'befehl.txt')), ein['ausfuehrung']['skripte_pfade'])
+        if rolle == 'entscheid':
+            # Entscheid über die Codex-Befunde: an genau diese beiden Urteile gebunden (Neuerzeugung, Nachtrag 27)
+            werte.update({'INSPEKTOR': block(lies_text(os.path.join(vp, 'urteil-inspektor.md'))),
+                          'CODEX': block(lies_text(os.path.join(vp, 'urteil-codex.md')))})
     return rendere(text, werte), vsha, name
 
 
@@ -1422,15 +1585,15 @@ def pruefe_rolle(wurzel, kennung, ein, rolle):
         except (OSError, ValueError, KeyError) as exc:
             gruende.append('Auftrag nicht neu erzeugbar (%s)' % exc)
     if MUTATION != 'vorlagenhash-aus':
-        vname = VORLAGE_JE_ROLLE[rolle]
+        vname = vorlage_name(ein, rolle)
         try:
             vsha = vorlage(vname)[1]
         except OSError:
             vsha = None
         if vsha is None or geprueft().get(vname) != vsha:
             gruende.append('Vorlage %s ohne passenden Eintrag in GEPRUEFT.json' % vname)
-    if MUTATION != 'mehrfach-aus' and rolle in ('inspektor', 'codex', 'fehlalarm'):
-        for f in (('Wirkung:',) if rolle == 'fehlalarm' else ('Nötig:', 'Ausführung:')):
+    if MUTATION != 'mehrfach-aus' and rolle in ('inspektor', 'codex', 'fehlalarm', 'entscheid'):
+        for f in {'fehlalarm': ('Wirkung:',), 'entscheid': ('Ergebnis:',)}.get(rolle, ('Nötig:', 'Ausführung:')):
             if len(re.findall(r'^' + f, urteil, re.M)) > 1:
                 gruende.append('Feld %s steht mehr als einmal im Urteil der Rolle %s' % (f, rolle))
     if rolle in ('inspektor', 'codex') and MUTATION != 'pruefer-wert-aus' and \
@@ -1478,6 +1641,104 @@ def pruefe_rolle(wurzel, kennung, ein, rolle):
                 gruende.append('Urteilsdatei ist nicht byte-gleich dem Schlusstext des Laufs')
     gruende += frische_gruende(wurzel, ein, lauf)
     return (1 if gruende else 0), gruende, urteil
+
+
+ENTSCHEID_ZEILE = re.compile(r'^Befund[ \t]+(?P<nr>\d+):[ \t]*(?P<titel>[^|\n]*?)[ \t]*\|[ \t]*Schutzklausel:[ \t]*'
+                             r'(?P<schutz>[^|\n]*?)[ \t]*\|[ \t]*Auslösebedingung belegt:[ \t]*(?P<belegt>[^|\n]*?)[ \t]*\|'
+                             r'[ \t]*Entscheid:[ \t]*(?P<entscheid>[^|\n]*?)[ \t]*\|[ \t]*Begründung:[ \t]*'
+                             r'(?P<grund>[^\n]*?)[ \t]*$', re.M)
+CODEX_BEFUND = re.compile(r'^Befund[ \t]+(\d+):[ \t]*(\S[^\n]*?)[ \t]*$', re.M)
+CODEX_SCHUTZ = re.compile(r';[ \t]*Schutzklausel:[ \t]*([^;\n]+?)[ \t]*$')
+
+
+def _rein(v):
+    return wert('X: ' + (v or ''), 'X:') or ''
+
+
+def codex_befunde(urteil):
+    """Nummern der Befunde im Codex-Urteil (Abschnitt 6, `Befund <n>: …`), nur wenn fortlaufend ab 1, sonst None."""
+    zeilen = CODEX_BEFUND.findall(urteil or '')
+    nr = [int(n) for n, _ in zeilen]
+    if not nr or nr != list(range(1, len(nr) + 1)):
+        return None
+    if MUTATION != 'codex-schutz-aus' and any(not CODEX_SCHUTZ.search(t) for _, t in zeilen):
+        return None  # jede Befundzeile nennt ihre Schutzklausel (Abschnitt 6 von codex-eingriff-2.md)
+    return nr
+
+
+def codex_schutzklauseln(urteil):
+    """{nummer: Schutzklausel laut Codex} aus Abschnitt 6."""
+    erg = {}
+    for n, t in CODEX_BEFUND.findall(urteil or ''):
+        m = CODEX_SCHUTZ.search(t)
+        erg[int(n)] = _rein(m.group(1)) if m else 'keine'
+    return erg
+
+
+def entscheid_gruende(urteil, codex_urteil):
+    """Gründe, aus denen ein Entscheid des Inspektors über die Codex-Befunde nicht trägt (Nachtrag 27): jeder
+    nummerierte Codex-Befund genau einmal in fester Form entschieden, ein Befund mit Schutzklausel und belegter
+    Auslösebedingung nur „beheben“, „binden“ nur, wenn kein Befund „beheben“ ist."""
+    g = []
+    zeilen = list(ENTSCHEID_ZEILE.finditer(urteil))
+    if not zeilen:
+        g.append('Entscheid ohne Befundzeile')
+    if len(re.findall(r'^Befund', urteil, re.M)) != len(zeilen) and MUTATION != 'entscheid-form-aus':
+        g.append('Befundzeile des Entscheids nicht in der vorgeschriebenen Form')
+    soll = codex_befunde(codex_urteil)
+    codex_schutz = codex_schutzklauseln(codex_urteil)
+    ist = [int(z.group('nr')) for z in zeilen]
+    if soll is None:
+        g.append('Codex-Urteil ohne fortlaufend nummerierte Befunde (Abschnitt 6)')
+    elif sorted(ist) != soll and MUTATION != 'entscheid-vollstaendig-aus':
+        g.append('Entscheid deckt die Codex-Befunde nicht genau einmal ab (Codex %s, Entscheid %s)' % (soll, ist))
+    beheben = False
+    for z in zeilen:
+        titel = 'Befund %s' % z.group('nr')
+        schutz = _rein(z.group('schutz'))
+        belegt, ent = _rein(z.group('belegt')).lower(), _rein(z.group('entscheid')).lower()
+        if belegt not in ('ja', 'nein'):
+            g.append('%s: Auslösebedingung belegt hat keinen erlaubten Wert' % titel)
+        if ent not in ('beheben', 'grenze'):
+            g.append('%s: Entscheid hat keinen erlaubten Wert' % titel)
+        if not schutz or not _rein(z.group('grund')):
+            g.append('%s: Schutzklausel oder Begründung leer' % titel)
+        beheben = beheben or ent == 'beheben'
+        # die Schutzklausel geht jeder Hinweis-Konstellation vor, auch einer unbelegten Auslösebedingung (Skill
+        # abnahme; Nachabnahme Runde 2); nennt Codex selbst eine Schutzklausel, gilt sie ebenso
+        if ent == 'grenze' and MUTATION != 'entscheid-schutz-aus' and (
+                schutz.lower() != 'keine' or (codex_schutz.get(int(z.group('nr')), 'keine').lower() != 'keine'
+                                              and MUTATION != 'codex-schutz-aus')):
+            g.append('%s: Schutzklausel, nur „beheben“ zulässig' % titel)
+    erg = wert(urteil, 'Ergebnis:')
+    if erg not in ('binden', 'nachbessern'):
+        g.append('Entscheid: Ergebnis fehlt oder hat keinen erlaubten Wert')
+    if erg == 'binden' and beheben and MUTATION != 'entscheid-beheben-aus':
+        g.append('Entscheid: Ergebnis binden, obwohl ein Befund „beheben“ ist')
+    return g
+
+
+def ausfuehrung_angenommen(wurzel, kennung, ein, rolle, urteil):
+    """(code, gruende): ob das Feld `Ausführung:` einer Prüfrolle die Bindung trägt. `freigeben` trägt; Codex
+    `nachbessern` trägt nur mit einem gültigen Entscheid des Inspektors über jeden Codex-Befund mit Ergebnis
+    `binden` (Nachtrag 27, Auftrag Jürgens 18.12.2026 über Innoform). Code 3: nicht feststellbar."""
+    a = wert(urteil, 'Ausführung:')
+    if a == 'freigeben':
+        return 0, []
+    if rolle != 'codex' or a != 'nachbessern':
+        return 1, ['Rolle %s: Ausführung nicht freigegeben' % rolle]
+    vp = vorgang_pfad(wurzel, kennung)
+    if not os.path.isfile(os.path.join(vp, 'urteil-entscheid.md')):
+        return 1, ['Rolle codex: Ausführung nicht freigegeben, kein Entscheid des Inspektors (Befehl „entscheid“)']
+    c, g, u = pruefe_rolle(wurzel, kennung, ein, 'entscheid')
+    if c == 3:
+        return 3, g
+    g = g + entscheid_gruende(u or '', urteil)
+    if wert(u or '', 'Ergebnis:') != 'binden':
+        g.append('Entscheid des Inspektors: Ergebnis %s' % wert(u or '', 'Ergebnis:'))
+    if not g and MUTATION == 'entscheid-aus':
+        g.append('Mutation entscheid-aus')
+    return (1 if g else 0), ['Rolle codex: nachbessern, Entscheid trägt nicht: ' + x for x in g]
 
 
 def codex_rollout_letzte(rollout):
@@ -1572,8 +1833,11 @@ def pruefen(wurzel, kennung, befehl=None, fuer=None, cwd=None, wortlaut=None):
                 if c == 3:
                     return 3, gruende + g
                 gruende += g
-                if u is not None and wert(u, 'Ausführung:') != 'freigeben':
-                    gruende.append('Rolle %s: Ausführung nicht freigegeben' % rolle)
+                if u is not None:
+                    c2, g2 = ausfuehrung_angenommen(wurzel, kennung, ein, rolle, u)
+                    if c2 == 3:
+                        return 3, gruende + g2
+                    gruende += g2
                 if u is not None and MUTATION != 'noetig-pruefer-aus' and wert(u, 'Nötig:') != 'ja' and not \
                         ueberstimmung_gueltig(wurzel, kennung):
                     gruende.append('Rolle %s: Nötig: %s' % (rolle, wert(u, 'Nötig:')))
@@ -1589,6 +1853,10 @@ def pruefen(wurzel, kennung, befehl=None, fuer=None, cwd=None, wortlaut=None):
             bef = befehl if befehl is not None else lies_text(os.path.join(vp, 'befehl.txt'))
             if skript_hashes(bef, bcwd, wurzel) != bindung.get('skripte'):
                 gruende.append('ein im Befehl genanntes Skript weicht von der Bindung ab')
+        if MUTATION != 'skript-none-aus':
+            ohne = skripte_ohne_inhalt(bindung.get('skripte') or {})
+            if ohne:
+                gruende.append('Bindung trägt ein nicht gefundenes Skript ohne Inhalt: %s' % ', '.join(ohne))
         if fuer == 'freigabe':
             soll = os.path.join(vp, 'wortlaut.txt')
             try:
@@ -1623,8 +1891,13 @@ def erzeuge_wortlaut(wurzel, kennung):
               'Gegenstand: ' + ', '.join(ein['gegenstaende'])] + noetig_zeilen + [
               'Inspektor: %s (%s)' % (wert(lies_text(os.path.join(vp, 'urteil-inspektor.md')), 'Ausführung:'),
                                       rel('urteil-inspektor.md')),
-              ('Codex: %s (%s)' % (wert(lies_text(os.path.join(vp, 'urteil-codex.md')), 'Ausführung:'),
-                                   rel('urteil-codex.md')) if codex_erlaubt(wurzel) else
+              ('Codex: %s (%s)%s' % (wert(lies_text(os.path.join(vp, 'urteil-codex.md')), 'Ausführung:'),
+                                     rel('urteil-codex.md'),
+                                     '; Entscheid des Inspektors über die Codex-Befunde: %s (%s)' % (
+                                         wert(lies_text(os.path.join(vp, 'urteil-entscheid.md')), 'Ergebnis:'),
+                                         rel('urteil-entscheid.md'))
+                                     if os.path.isfile(os.path.join(vp, 'urteil-entscheid.md')) else '')
+               if codex_erlaubt(wurzel) else
                'Codex: entfällt, Repo ohne Codex-Erlaubnis (ADR-2026-12-15-224158, E14)'),
               'Auftragsprüfung: %s' % kennung,
               'Urteil-SHA256: %s' % sha_datei(os.path.join(vp, 'urteil-auftragspruefer.md')),
@@ -2146,9 +2419,10 @@ def grunderkennung(befehl, cwd=None, wurzel=None):
             continue
         if not n:
             continue
-        kand = [n] if os.path.isabs(n) else [os.path.join(b, n) for b in (cwd, wurzel) if b]
-        p = next((k for k in kand if os.path.isfile(k)), None)
-        if p:
+        kand = [n] if os.path.isabs(n) else [os.path.join(b, n) for b in alle_skriptorte(befehl, cwd, wurzel)]
+        # jede gefundene Fassung lesen: ein gleichnamiges Skript im Arbeitsverzeichnis verdeckt nicht das im
+        # Ziel eines cd (sichere Seite der Erkennung)
+        for p in [k for k in kand if os.path.isfile(k)]:
             try:
                 inhalt = ohne_kommentare(lies_text(p))
             except OSError:
