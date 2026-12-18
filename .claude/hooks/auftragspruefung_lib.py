@@ -279,8 +279,16 @@ def _orte(text, cwd, alle=False):
         ereignisse += [(i, ch, None) for i, ch in enumerate(text) if ch in '(){}' and not drin(i)]
     if not alle and MUTATION != 'cd-bedingt-aus':
         # if … then … fi, Schleifen: ein Wechsel im Zweig gilt danach als unbekannt (Codex n26-n27 Lauf 1)
-        ereignisse += [(m.start(), '(' if m.group(1) in ('then', 'do') else ')', None)
-                       for m in re.finditer(r'(?<![\w$-])(then|do|fi|done)(?![\w-])', text) if not drin(m.start())]
+        for m in re.finditer(r'(?<![\w$-])(then|do|fi|done)(?![\w-])', text):
+            if drin(m.start()):
+                continue
+            if m.group(1) == 'then' and MUTATION != 'cd-elif-aus':
+                # das then nach elif öffnet keinen neuen Block, es gehört zum if davor (Nachprüfung Fund 4)
+                vorher = [x.group(1) for x in re.finditer(r'(?<![\w$-])(if|elif)(?![\w-])', text[:m.start()])
+                          if not drin(x.start())]
+                if vorher and vorher[-1] == 'elif':
+                    continue
+            ereignisse.append((m.start(), '(' if m.group(1) in ('then', 'do') else ')', None))
         if MUTATION != 'cd-else-aus':
             # else/elif: der Zweig beginnt am Ort vom Eintritt in den Block (Codex-Rückfrage n26-n27, Fund 4)
             ereignisse += [(m.start(), 'sonst', None)
@@ -1342,7 +1350,8 @@ def erzeuge_auftrag(wurzel, ein, rolle):
         if rolle == 'entscheid':
             # Entscheid über die Codex-Befunde: an genau diese beiden Urteile gebunden (Neuerzeugung, Nachtrag 27)
             werte.update({'INSPEKTOR': block(lies_text(os.path.join(vp, 'urteil-inspektor.md'))),
-                          'CODEX': block(lies_text(os.path.join(vp, 'urteil-codex.md')))})
+                          'CODEX': block(lies_text(os.path.join(vp, 'urteil-codex.md'))),
+                          'CODEX_LAUF': str(codex_lauf_nr(wurzel, ein['kennung']))})
     return rendere(text, werte), vsha, name
 
 
@@ -1714,10 +1723,23 @@ def codex_schutzklauseln(urteil):
     return erg
 
 
-def entscheid_gruende(urteil, codex_urteil):
+def codex_lauf_nr(wurzel, kennung):
+    """Zahl der Codex-Läufe dieses Vorgangs, gezählt an den Rollout-Kopien in der Rohablage, mindestens 1."""
+    roh = roh_pfad(wurzel, kennung)
+    try:
+        n = len([f for f in os.listdir(roh) if f.startswith('rollout-') and f.endswith('.jsonl')]) if roh else 0
+    except OSError:
+        n = 0
+    return 1 if MUTATION == 'codex-lauf-aus' else max(n, 1)
+
+
+def entscheid_gruende(urteil, codex_urteil, codex_lauf=1):
     """Gründe, aus denen ein Entscheid des Inspektors über die Codex-Befunde nicht trägt (Nachtrag 27): jeder
     nummerierte Codex-Befund genau einmal in fester Form entschieden, ein Befund mit Schutzklausel und belegter
-    Auslösebedingung nur „beheben“, „binden“ nur, wenn kein Befund „beheben“ ist."""
+    Auslösebedingung nur „beheben“ (unbelegt darf er „Grenze“ sein, Nachtrag 28), „binden“ nur, wenn kein Befund
+    „beheben“ ist. Ab dem zweiten Codex-Lauf des Vorgangs entscheidet der Inspektor frei, Codex-Befunde sind dann
+    Hinweise (Jürgen, 18.12.2026: „nach der zweiten codex Runde entscheidet der Inspektor wie es weitergeht, codex
+    kann hinweise geben aber nichts mehr verhindern“)."""
     g = []
     zeilen = list(ENTSCHEID_ZEILE.finditer(urteil))
     if not zeilen:
@@ -1743,12 +1765,14 @@ def entscheid_gruende(urteil, codex_urteil):
         if not schutz or not _rein(z.group('grund')):
             g.append('%s: Schutzklausel oder Begründung leer' % titel)
         beheben = beheben or ent == 'beheben'
-        # die Schutzklausel geht jeder Hinweis-Konstellation vor, auch einer unbelegten Auslösebedingung (Skill
-        # abnahme; Nachabnahme Runde 2); nennt Codex selbst eine Schutzklausel, gilt sie ebenso
-        if ent == 'grenze' and MUTATION != 'entscheid-schutz-aus' and (
+        # ein Befund mit Schutzklausel und belegter Auslösebedingung muss behoben werden; nennt Codex selbst eine
+        # Schutzklausel, gilt sie ebenso. Ist die Auslösebedingung nicht belegt, bleibt er eine benannte Grenze
+        # (Nachtrag 28, Jürgen 18.12.2026: „weg 2 wird umgesetzt“, „ohne die unnötigen Codex Hinweise“)
+        if ent == 'grenze' and codex_lauf < 2 and MUTATION != 'entscheid-schutz-aus' and (belegt == 'ja' or MUTATION ==
+                                                                       'entscheid-belegt-aus') and (
                 schutz.lower() != 'keine' or (codex_schutz.get(int(z.group('nr')), 'keine').lower() != 'keine'
                                               and MUTATION != 'codex-schutz-aus')):
-            g.append('%s: Schutzklausel, nur „beheben“ zulässig' % titel)
+            g.append('%s: Schutzklausel mit belegter Auslösebedingung, nur „beheben“ zulässig' % titel)
     erg = wert(urteil, 'Ergebnis:')
     if erg not in ('binden', 'nachbessern'):
         g.append('Entscheid: Ergebnis fehlt oder hat keinen erlaubten Wert')
@@ -1771,6 +1795,12 @@ def ausfuehrung_angenommen(wurzel, kennung, ein, rolle, urteil):
             if schutz:
                 return 1, ['Rolle codex: freigeben, nennt aber Befund %s mit Schutzklausel' %
                            ', '.join(map(str, schutz))]
+            a6 = codex_abschnitt6(urteil)
+            if (a6 is None or re.sub(r'[\s`.]+', ' ', a6).strip().lower() != 'keine') and \
+                    MUTATION != 'freigabe-abschnitt-aus':
+                # bei freigeben verlangt die Vorlage Abschnitt 6 mit genau „keine“; jede andere Form könnte einen
+                # Befund mit Schutzklausel enthalten, den die feste Zeilenform nicht erfasst (Nachprüfung Fund 5)
+                return 1, ['Rolle codex: freigeben, aber Abschnitt 6 lautet nicht „keine“']
         return 0, []
     if rolle != 'codex' or a != 'nachbessern':
         return 1, ['Rolle %s: Ausführung nicht freigegeben' % rolle]
@@ -1780,7 +1810,7 @@ def ausfuehrung_angenommen(wurzel, kennung, ein, rolle, urteil):
     c, g, u = pruefe_rolle(wurzel, kennung, ein, 'entscheid')
     if c == 3:
         return 3, g
-    g = g + entscheid_gruende(u or '', urteil)
+    g = g + entscheid_gruende(u or '', urteil, codex_lauf_nr(wurzel, kennung))
     if wert(u or '', 'Ergebnis:') != 'binden':
         g.append('Entscheid des Inspektors: Ergebnis %s' % wert(u or '', 'Ergebnis:'))
     if not g and MUTATION == 'entscheid-aus':

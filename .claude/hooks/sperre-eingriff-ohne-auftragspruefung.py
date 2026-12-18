@@ -236,7 +236,13 @@ def entscheide(daten):
 
 def main():
     try:
-        roh = sys.stdin.read()
+        # Claude Code schickt rohes UTF-8; die Windows-Codepage machte aus „ü“ in der Kennungszeile „Ã¼“, jeder
+        # gebundene Befehl galt als ohne Kennung (Befund DeutscheBahn 18.12.2026)
+        b = sys.stdin.buffer.read()
+        try:
+            roh = b.decode('utf-8-sig')
+        except UnicodeDecodeError:
+            roh = b.decode('cp1252', errors='replace')
         if not roh:
             return 0
         daten = json.loads(roh)
