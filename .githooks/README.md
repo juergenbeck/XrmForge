@@ -172,6 +172,31 @@ gequotetem Delimiter am Kommandoanfang verwenden. Selbstprobe:
 `python .claude/hooks/check-bash-backticks.py --selbstprobe`. Fail-open bei jedem
 Fehler. Entscheid: ADR-2026-11-23-174719 im Repo `claudecode`.
 
+## Auswahldialog gesperrt
+
+Seit dem 15.12.2026 lehnt `.claude/hooks/sperre-auswahldialog.py` (PreToolUse auf
+`AskUserQuestion`) jeden Auswahldialog ab. Ein offener Dialog hält die Sitzung fest,
+Nachrichten aus dem Sprachzugang kommen dann nicht an, und die Sammelstelle offener
+Fragen sieht die Frage nicht. Ausweg: die Frage samt nummerierten Möglichkeiten und
+Empfehlung ohne Leerzeile als letzten Absatz schreiben und den Turn beenden.
+Selbstprobe: `python .claude/hooks/sperre-auswahldialog.py --selbstprobe`. Fail-open
+bei jedem Fehler. Entscheid: ADR-2026-12-15-125534 im Repo `claudecode`.
+
+## Eingriffe nur nach Auftragsprüfung
+
+Seit dem 18.12.2026 lehnt `.claude/hooks/sperre-eingriff-ohne-auftragspruefung.py` (PreToolUse
+auf `Bash` und `PowerShell`) jeden erkannten Eingriff ab, der keine gültige Bindung trägt:
+Betriebseingriffe (AD, Entra, Exchange, CRM, DNS, SQL-Schreibbefehle, `pac solution import`),
+Git-Historie (`push --force`, `reset --hard`, `rebase`, `commit --amend`, `branch -D`,
+`checkout -- <pfad>`) und Löschen (`rm -rf`, `Remove-Item -Recurse` außerhalb des Temp-Ordners).
+Durch geht ein Befehl mit der Zeile `# Auftragsprüfung: <kennung>`, wenn der Vorgang unter
+`.auftragspruefung/<kennung>/` ein gültiges Urteil und eine passende Bindung trägt; Weg:
+`python ~/.claude/scripts/auftragspruefung.py eingriff`, bei Fehlalarm `fehlalarm`. Die Prüfung
+liegt in `auftragspruefung_lib.py`; ist ein Eingriff erkannt und die Gültigkeit nicht
+feststellbar, sperrt der Hook. Liegt `lade-pruefregel-betriebseingriff.py` im Repo, erkennt er
+mit dessen Erkenner. Ausgenommen sind Repos mit `skip_auftragspruefung`. Entscheid:
+ADR-2026-12-15-224158 im Repo `claudecode`.
+
 ## Sitzungsregister: parallele Sitzungen bemerken einander
 
 Seit dem 29.10.2026 trägt jedes Repo mit `kit: python` das Sitzungsregister aus
