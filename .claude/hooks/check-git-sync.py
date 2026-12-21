@@ -64,18 +64,15 @@ def main():
         for marker in ('MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'AUTO_MERGE'):
             if os.path.exists(os.path.join(gitdir, marker)):
                 reste.append(marker)
-        # AUTO_MERGE allein ist kein Abbruch, wenn es genau den Baum von HEAD trägt: Neuere
-        # git-Fassungen (gemessen an Apple Git 2.54, 26.09.2026) lassen es nach einem sauber
-        # beendeten `pull --rebase` liegen. Ein AUTO_MERGE neben Konflikten oder mit fremdem
-        # Baum bleibt gemeldet, das ist der Anlassfall vom 04.08.2026.
-        if reste == ['AUTO_MERGE'] and not konflikte:
-            try:
-                with open(os.path.join(gitdir, 'AUTO_MERGE'), encoding='ascii') as f:
-                    auto = f.read().strip()
-            except Exception:
-                auto = ''
-            if auto and auto == git(repo, 'rev-parse', 'HEAD^{tree}').strip():
-                reste = []
+        # AUTO_MERGE allein ist kein Abbruch: git schreibt es bei jedem sauberen `stash pop`,
+        # `stash apply` und beim Zurückspielen eines Autostash und lässt es liegen (gemessen an
+        # git 2.55 Windows, 21.12.2026; Apple Git 2.54 nach `pull --rebase`, 26.09.2026). Sein
+        # Baum ist HEAD plus die zurückgespielte lokale Änderung; erst der nächste Commit räumt
+        # es weg. Gemeldet wird es nur neben Konflikten, einem Autostash-Eintrag oder einer
+        # anderen Marke; der Anlassfall vom 04.08.2026 zeigt Konflikte und Autostash
+        # (ADR-2026-12-21-190356).
+        if reste == ['AUTO_MERGE'] and not konflikte and not autostash:
+            reste = []
 
     if not (konflikte or autostash or reste):
         return 0
