@@ -2,7 +2,7 @@
 # GENERATED FILE. DO NOT EDIT.
 # Source: werkzeuge/hook-sync/templates/python/check-turn-ende.py
 # Template-Version: codex-autarkie-v1
-# Source-SHA256: 385abb2698574879a39af9bc4acac84cfa0e8282238bff132548ce2dce8219b8
+# Source-SHA256: 60205f1ed612d958a287f7a099c22422123abb8be307ea178d2f336d320827f8
 """Stop-Hook: hält den Turn fest, solange die Antwort einen grünen Schritt benennt.
 
 Entscheid: ADR-2026-09-03-113147 (Das Anhalten des Turns wird geregelt, nicht die Form
@@ -481,7 +481,10 @@ def letzter_absatz(text):
 #
 # Beleg einer erfolgreichen Übergabe ist allein die Quittung, die `uebergabe.py` nach Exit 0
 # unter `~/.claude/uebergabe-quittungen/<sitzung>.json` schreibt (Startzeit des Laufs, UTC);
-# jeder neue Lauf ohne `--trockenlauf` entfernt sie zuerst. Befehlstext und Ausgabezeilen
+# jeder neue Lauf ohne `--trockenlauf` entfernt sie zuerst. In Repos, die das Werkzeug ablehnt,
+# schreibt sie `uebergabe.py --art handarbeit` nach Prüfung des von Hand veröffentlichten
+# handover (ADR-2026-12-23-133902). Auf einem Rechner ohne den Starter des Werkzeugs (Inas Rechner
+# im Repo KNI) kann keine Quittung entstehen, dort lässt der Hook durch. Befehlstext und Ausgabezeilen
 # werden nicht ausgewertet: Suchen, gebündelte Befehle und protokollierte Ausgaben täuschten
 # diese Erkennung (Codex-Lauf 1, Nachtrag 2). Steht die Frage im letzten Absatz, verlangt der
 # Hook eine Quittung und kein schreibendes Werkzeugergebnis im Transkript mit Zeitstempel ab
@@ -512,6 +515,12 @@ def archivfrage_im_letzten_absatz(nachricht):
 def quittungsordner():
     eigen = os.environ.get("UEBERGABE_QUITTUNGEN_DIR")
     return eigen or os.path.join(os.path.expanduser("~"), ".claude", "uebergabe-quittungen")
+
+
+def uebergabewerkzeug_da():
+    """Liegt der Starter des Übergabewerkzeugs auf diesem Rechner (nur auf Jürgens Rechnern)?"""
+    eigen = os.environ.get("UEBERGABE_STARTER")
+    return os.path.isfile(eigen or os.path.join(os.path.expanduser("~"), ".claude", "scripts", "uebergabe.py"))
 
 
 def _zeitpunkt(text):
@@ -581,7 +590,7 @@ def uebergabe_nach_letztem_schreiben(pfad, sitzung):
 
 
 def pruefe_inventur_vor_archivfrage(nachricht, transkript, sitzung=None):
-    if not archivfrage_im_letzten_absatz(nachricht):
+    if not archivfrage_im_letzten_absatz(nachricht) or not uebergabewerkzeug_da():
         return False, ""
     if not sitzung and transkript:
         sitzung = os.path.splitext(os.path.basename(str(transkript)))[0]
@@ -594,8 +603,10 @@ def pruefe_inventur_vor_archivfrage(nachricht, transkript, sitzung=None):
         "committet. Hole zuerst die Wissens-Inventur nach (Checkpoint „alles gut“, Schritte 0 "
         "und 1: persistieren, dann im Abschnitt `## Wissens-Inventur` des handover belegen), "
         "dann die Übergabe mit Exit 0, und stelle die Frage erst danach.\n\n"
-        "Ist in diesem Strang die Übergabe bewusst nicht über `uebergabe.py` gelaufen, nenne im "
-        "Text, wo die Inventur belegt ist; dieser Hook meldet sich kein zweites Mal."
+        "Lehnt `uebergabe.py` dieses Repo ab (KEINE ÜBERGABE-KONFIGURATION), schreib und pushe die "
+        "Übergabe von Hand und hol die Quittung danach mit `uebergabe.py --art handarbeit --vorgang "
+        "<ordner> --handover <abgelegte Datei>` (ADR-2026-12-23-133902). Dieser Hook meldet sich kein "
+        "zweites Mal."
     )
 
 
@@ -1490,7 +1501,9 @@ def selbstprobe_inventur():
     ]
     fehler, verzeichnis = [], _tf.mkdtemp(prefix="turnende-inventur-")
     alt = os.environ.get("UEBERGABE_QUITTUNGEN_DIR")
+    alt_starter = os.environ.get("UEBERGABE_STARTER")
     os.environ["UEBERGABE_QUITTUNGEN_DIR"] = verzeichnis
+    os.environ["UEBERGABE_STARTER"] = os.path.abspath(__file__)  # Probe unabhängig vom Rechner
     quittung = os.path.join(verzeichnis, sid + ".json")
     try:
         for i, (name, text, zeilen, mit_quittung, soll) in enumerate(inv_proben):
@@ -1527,13 +1540,23 @@ def selbstprobe_inventur():
         # Positivkontrolle: allein die Inventur meldet, und der Grund nennt den Entscheid.
         ist, grund = entscheide({"last_assistant_message": frage, "session_id": sid,
                                  "transcript_path": os.path.join(verzeichnis, "t0.jsonl")})
-        if not ist or "ADR-2026-12-02-192534" not in grund:
+        if not ist or "ADR-2026-12-02-192534" not in grund or "--art handarbeit" not in grund:
             fehler.append("  Inventur: Meldung ohne Entscheid oder kein Block bei fehlender Quittung")
+        # Rechner ohne das Werkzeug: dieselbe Frage ohne Quittung geht durch (ADR-2026-12-23-133902).
+        os.environ["UEBERGABE_STARTER"] = os.path.join(verzeichnis, "fehlt.py")
+        ist, _ = entscheide({"last_assistant_message": frage, "session_id": sid,
+                             "transcript_path": os.path.join(verzeichnis, "t0.jsonl")})
+        if ist:
+            fehler.append("  Inventur Rechner ohne Werkzeug: hält an, obwohl keine Quittung entstehen kann")
     finally:
         if alt is None:
             os.environ.pop("UEBERGABE_QUITTUNGEN_DIR", None)
         else:
             os.environ["UEBERGABE_QUITTUNGEN_DIR"] = alt
+        if alt_starter is None:
+            os.environ.pop("UEBERGABE_STARTER", None)
+        else:
+            os.environ["UEBERGABE_STARTER"] = alt_starter
         for f in os.listdir(verzeichnis):
             os.remove(os.path.join(verzeichnis, f))
         os.rmdir(verzeichnis)
