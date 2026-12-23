@@ -83,12 +83,18 @@ ROT = re.compile(
 )
 
 # --- Ein benannter nächster Schritt: als Frage, als Ankündigung, gleichgültig --------
+# Beide Listen beginnen an einer Wortgrenze: „ich klär" traf sonst das Ende von „gleich
+# klärt" (Fehlalarm vom 23.12.2026, ADR-2026-12-23-005711, Nachtrag). Ein Unterstrich davor
+# ist Hervorhebung und zählt nicht als Wortzeichen („_ich prüfe_").
+_WORD_START = r"(?<![^\W_])"
 FRAGE = re.compile(
+    _WORD_START +
     r"(soll ich\b|sollen wir\b|möchtest du,? dass ich\b|willst du,? dass ich\b|"
     r"soll der\b|soll das\b|sag bescheid,? (wenn|ob)\b|gib bescheid,? (wenn|ob)\b)",
     re.IGNORECASE,
 )
 ANSAGE = re.compile(
+    _WORD_START +
     r"(ich mache\b|mache ich\b|als nächstes\b|der nächste schritt\b|"
     r"nächster schritt\b|ich beginne\b|ich fahre fort\b|ich starte\b|ich nehme mir\b|"
     r"nehme ich mir\b|ich prüfe\b|ich messe\b|ich sehe mir\b|ich lege\b|ich baue\b|"
@@ -1581,6 +1587,10 @@ def selbstprobe_verneinung():
         ("„Ich committe nichts“ war kein angekündigter Schritt, der Test ist fertig.", False),
         ("Der Test ist fertig, das ist kein nächster Schritt.", False),
         ("Auf PROD ist der Lead geprüft.\n\nIch würde an der Arbeitsweise nichts ändern.", False),
+        # Wortgrenze: das Auslösewort steht nur im Ende eines anderen Worts.
+        ("Es passt gut, weil der Text die Dauer der Tests gleich klärt.", False),
+        ("Für dich sehe ich beim Test keinen Anlass.", False),
+        ("_Ich kläre den Test._", True),
         # Gegenfälle aus dem Auftrag: „nicht“ an anderer Stelle.
         ("Ich committe das jetzt, das ist nicht rot.", True),
         ("Ich warte nicht länger und baue als Nächstes die Messung.", True),
