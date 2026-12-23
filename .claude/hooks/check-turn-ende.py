@@ -224,6 +224,160 @@ ERLAUBT = re.compile(
 )
 
 
+# --- Verneinte Handlung und fremder Handelnder: kein eigener nächster Schritt ---------
+# ADR-2026-12-23-005711. ANSAGE findet ein Auslösewort, nicht seine Aussage: „Ich fasse sie
+# nicht an" und „Ich verdichte nicht, weil hier keine Arbeit mehr folgt" sagen, was die
+# Sitzung unterlässt; „als Nächstes führt sie die Zweige zusammen" nennt den Schritt einer
+# anderen Sitzung. Beide Prüfungen verwerfen nur den einzelnen Treffer, jeder weitere
+# Treffer im Absatz hält weiter fest. Beweislast umgekehrt: Verworfen wird nur eine Form,
+# die sicher erkannt ist, alles Unklare bleibt eine Ankündigung.
+#
+# Code und Links zählen nicht als Satzzeichen („Ich fasse `x.md` nicht an"). Die Länge
+# bleibt gleich, damit Fundstellen passen.
+_MASKABLE = re.compile(r"`[^`\n]*`|\[[^\]\n]*\]\([^)\n]*\)")
+_CLAUSE_END = r"(?=[,;:.!?()\n“”\"]|$)"
+_PARTICLE = (r"(?:an|ab|auf|aus|bei|durch|ein|fest|fort|frei|her|hin|hinzu|los|mit|nach|um|vor|"
+             r"weg|weiter|zu|zurück|zusammen)")
+# Kleine Wörter zwischen Verb und Verneinung. „und", „oder", „sondern", „aber" trennen
+# Handlungen („Ich baue X und ändere nichts"), „als" und „statt" einen Vergleich („Ich teste
+# lieber zweimal als gar nicht"); eine Präposition vor „kein" verneint nur eine Ergänzung
+# („Ich messe mit keiner Änderung", „mit jeweils keinem Treffer").
+_BETWEEN = r"(?:(?!(?:und|oder|sondern|aber|dass|als|statt)\b)[^\s,;:.!?()“”\"]+\s+)"
+_BETWEEN_LOWER = r"(?:(?!(?:und|oder|sondern|aber|dass|als|statt|mit|ohne)\b)[a-zäöüß]+\s+)"
+_PREPOSITION = (r"(?<!\bmit\s)(?<!\bbei\s)(?<!\bin\s)(?<!\ban\s)(?<!\bauf\s)(?<!\bfür\s)(?<!\bzu\s)"
+                r"(?<!\bvon\s)(?<!\baus\s)(?<!\bunter\s)(?<!\bohne\s)(?<!\bnach\s)(?<!\büber\s)"
+                r"(?<!\bwegen\s)(?<!\bdurch\s)(?<!\bum\s)(?<!\bgegen\s)")
+# Hinter „nicht" ist nur ein enger Rest erlaubt. „nicht nur", „nicht erst morgen", „nicht
+# auf Port 9481" und „die nicht gepushten Commits" verneinen die Handlung nicht. Der
+# Infinitiv nur nach „werde" und „würde".
+NEGATED_NOT = re.compile(
+    rf"\s*{_BETWEEN}{{0,12}}nicht(?:\s+(?:mehr|hier|jetzt|selbst|dort|wieder|weiter))*"
+    rf"(?:\s+{_PARTICLE})?\s*{_CLAUSE_END}", re.IGNORECASE)
+NEGATED_NOT_INFINITIVE = re.compile(
+    rf"\s*{_BETWEEN}{{0,12}}nicht(?:\s+(?:mehr|hier|jetzt|selbst|dort|wieder|weiter))*"
+    rf"\s+(?!morgen\b)[a-zäöüß]{{3,}}n\s*{_CLAUSE_END}")
+NEGATED_NOTHING = re.compile(
+    rf"\s*{_BETWEEN_LOWER}{{0,6}}{_PREPOSITION}(?:nichts|kein(?:e|en|em|er|es)?)\b"
+    r"(?:\s+(?!(?:und|oder|sondern|aber|als|außer|ohne|vor|bis|pause|schluss|halt|ende|stopp|"
+    r"unterbrechung|zeit)\b)[^\s,;:.!?()“”\"]+){0,12}"
+    rf"\s*{_CLAUSE_END}", re.IGNORECASE)
+# Verneintes Aufhören heißt weitermachen („Ich stoppe nicht", „Ich brauche keine Freigabe").
+STOPPING_VERB = re.compile(
+    r"\b(?:zögere|stoppe|höre|halte|pausiere|unterbreche|verzichte|breche|verschiebe|vergesse|"
+    r"beende|verliere|scheue|überspringe|vertage|brauche|benötige|sehe|finde|kenne|warte|"
+    r"abbrechen|aufhören|stoppen|anhalten|beenden|pausieren|unterbrechen|verschieben|vertagen|"
+    r"aufschieben|vergessen|aufgeben|verzichten|zögern|warten|überspringen)\b",
+    re.IGNORECASE)
+# Eine weitere eigene Handlung im Absatz, die ANSAGE nicht kennt: umgestellt („Stattdessen
+# baue ich X"), im Nebensatz („weil ich zuerst X baue"), mit Modalverb („Vorher muss ich
+# messen") oder ohne Subjekt („Ich verdichte nicht, sondern baue X"). Ohne diese Sperre
+# ginge mit dem verworfenen Treffer die echte Ankündigung verloren. Sie gilt für beide
+# Gründe des Verwerfens (Inspektor: neben einem fremden Schritt fehlte sie).
+_NO_ACTION = (r"(?:habe|hatte|kann|konnte|muss|musste|wollte|sollte|durfte|wurde|wäre|hätte|möchte|"
+              r"denke|glaube|finde|meine|sehe|verstehe|danke|freue|hoffe|vermute|melde|sage|"
+              r"antworte|frage|warte|bleibe|stehe|lasse|bitte|brauche|bräuchte|benötige|"
+              r"eine|keine|deine|seine|ihre|diese|jene|jede|alle|viele|beide|weitere|andere|welche|"
+              r"solche|solange|ohne|heute|gerade|sie|die|wie|nie)")
+OTHER_ACTION = re.compile(
+    rf"\b(?!{_NO_ACTION}\b)[a-zäöüß]{{3,}}e\s+ich\b"
+    r"|\b(?:danach|dann|jetzt|anschließend)\s+geht\s+es\b"
+    r"|\b(?:muss|will)\s+ich\b(?![^,;:.!?\n]*\b(?:nicht|nichts|kein\w*)\b)"
+    r"|,\s*(?:weil|da|damit|während|bis|bevor|sobald)\s+ich\s+"
+    rf"(?:(?!(?:nicht|nichts|kein\w*)\b)[^\s,;:.!?]+\s+){{0,12}}"
+    rf"(?!{_NO_ACTION}\b)[a-zäöüß]{{3,}}e{_CLAUSE_END}", re.IGNORECASE)
+CONTINUED = re.compile(
+    r"\b(?:sondern|stattdessen|vielmehr|lieber)\b"
+    rf"|\b(?:und|aber|dann|dafür|jetzt)\s+(?!{_NO_ACTION}\b)[a-zäöüß]{{3,}}e\b", re.IGNORECASE)
+# Hinter dem Komma der verneinten Aussage: nur Nebensatz oder Begründung, sonst kann dort
+# die nächste Handlung stehen („Ich frage nicht, baue X").
+SUBCLAUSE = re.compile(
+    r",\s*(?:weil|da|denn|damit|bis|solange|obwohl|was|der|die|das|den|dem|dass|wer|wo|ob|"
+    r"und\s+(?:es|von|der|die|das)|sie|er|es)\b", re.IGNORECASE)
+ELLIPTIC_START = re.compile(
+    rf"[;:.!?“”\"()]*\s*(?!{_NO_ACTION}\b)[a-zäöüß]{{3,}}e\s+(?:jetzt|nun|dann|noch|nur|zuerst|als|den|die|das|"
+    r"ich|es|sie|ihn)\b", re.IGNORECASE)
+# Anderer Handelnder nach „als Nächstes": „du", oder „sie"/„die …sitzung", wenn die letzten
+# Absätze eine andere Sitzung nennen (Link oder zusammengesetzter Name). Ohne diesen Anker
+# kann „sie" eine Sache sein. Zustands- und Passivverben bleiben außen vor („als Nächstes
+# bekommt sie Tests" heißt, dass die Sitzung selbst sie schreibt).
+OTHER_SESSION = re.compile(
+    r"\]\(#local_|(?<!\bdiese )(?<!\bdieser )(?<!\bdiesen )\b[\w-]{3,}-?sitzung\b", re.IGNORECASE)
+_PASSIVE_THIRD = (r"(?:ist|wird|war|bekommt|braucht|erhält|benötigt|kommt|folgt|steht|geht|muss|"
+                  r"soll|kann|darf|läuft|fehlt|hängt|liegt|bleibt|gehört|verdient|wartet)")
+_PASSIVE_SECOND = r"(?:bekommst|erhältst|kriegst|siehst|hörst|findest|hast|bist|wirst)"
+OTHER_ACTOR = re.compile(
+    rf"\s+(?!{_PASSIVE_THIRD}\b)[a-zäöüß]+t\s+(?P<sitzung>sie|die\s+[\w-]*sitzung)\b"
+    rf"|\s+(?!{_PASSIVE_SECOND}\b)[a-zäöüß]+st\s+du\b", re.IGNORECASE)
+OWN_PERSON = re.compile(r"\b(?:ich|mir|mich|wir|uns|mein\w*|unser\w*)\b", re.IGNORECASE)
+
+
+def _masked(text):
+    return _MASKABLE.sub(lambda m: "x" * len(m.group(0)), text)
+
+
+def _rest_of_sentence(text, pos):
+    m = re.compile(r"[.!?](?=\s|$)|\n").search(text, pos)
+    return text[pos:m.start() if m else len(text)]
+
+
+def has_other_action(text, start, end):
+    """Nennt der maskierte Absatz außerhalb von [start, end) eine weitere eigene Handlung?
+    Ohne den Treffer selbst, der umgestellt sein kann („Den Test mache ich nicht")."""
+    return bool(OTHER_ACTION.search(text[:start]) or OTHER_ACTION.search(text[end:]))
+
+
+def negated_action(absatz, treffer):
+    """True, wenn der Treffer sicher eine unterlassene Handlung ist und der Absatz keine
+    andere eigene Handlung nennt."""
+    text = _masked(absatz)
+    wort = treffer.group(0)
+    if "nächste" in wort.lower():
+        # „ist kein nächster Schritt", „kein grüner nächster Schritt"
+        if not re.search(r"\bkein\s+(?:[a-zäöüß]+\s+){0,2}$", text[:treffer.start()], re.IGNORECASE):
+            return False
+        ende = treffer.end()
+    else:
+        if STOPPING_VERB.search(wort) or not re.search(r"\bich\b", wort, re.IGNORECASE):
+            return False
+        m = NEGATED_NOT.match(text, treffer.end()) or NEGATED_NOTHING.match(text, treffer.end())
+        if not m and re.search(r"\b(?:werde|würde)\b", wort, re.IGNORECASE):
+            m = NEGATED_NOT_INFINITIVE.match(text, treffer.end())
+        if not m:
+            return False
+        ende = m.end()
+        # Der Infinitiv trägt die Bedeutung („Ich werde die Messung nicht abbrechen").
+        if STOPPING_VERB.search(m.group(0)):
+            return False
+        if text[ende:ende + 1] == "," and not SUBCLAUSE.match(text, ende):
+            return False
+    if CONTINUED.search(_rest_of_sentence(text, ende)) or ELLIPTIC_START.match(text, ende):
+        return False
+    return not has_other_action(text, treffer.start(), ende)
+
+
+def other_actor(absatz, ende, bereich):
+    """True, wenn hinter „als Nächstes" (Ende bei `ende`) sicher jemand anderes handelt und
+    der letzte Absatz von `bereich` keine eigene Handlung nennt."""
+    text = _masked(absatz)
+    m = OTHER_ACTOR.match(text, ende)
+    if not m or OWN_PERSON.search(_rest_of_sentence(text, ende)):
+        return False
+    if has_other_action(_masked(bereich.rsplit("\n\n", 1)[-1]), 0, 0):
+        return False
+    return m.group("sitzung") is None or bool(OTHER_SESSION.search(bereich))
+
+
+def own_announcement(absatz, bereich):
+    """Der erste ANSAGE-Treffer, der eine eigene Handlung ankündigt, sonst None."""
+    for m in ANSAGE.finditer(absatz):
+        if negated_action(absatz, m):
+            continue
+        if m.group(0).lower() == "als nächstes" and other_actor(absatz, m.end(), bereich):
+            continue
+        return m
+    return None
+
+
 # --- Archivierungsfrage: Jürgens Entscheidung, kein grüner Schritt -------------------
 # ADR-2026-11-24-105811. Ist der eigene Strang abgeschlossen, empfiehlt die Sitzung das
 # Archivieren mit „Soll ich diese Sitzung archivieren?“. Das Archivieren beendet die
@@ -663,7 +817,7 @@ def wartet_auf_folgendes_rot(satzliste, i):
     return bool(folgende) and all(ROT.search(s) for s in folgende)
 
 
-def next_step_sentence(absatz):
+def next_step_sentence(absatz, bereich=None):
     """Explizite nächste Schritte erkennen, ohne daraus eine Erlaubnis abzuleiten."""
     satzliste = step_sentences(absatz)
     wartend = bool(WARTEND.search(absatz))
@@ -674,6 +828,10 @@ def next_step_sentence(absatz):
         if not satz[marker.end():].strip(" :*.-"):
             continue
         if satz.rstrip().endswith("?"):
+            continue
+        # ADR-2026-12-23-005711: der Schritt einer anderen Sitzung oder Jürgens.
+        if (re.search(r"als\s+nächstes$", marker.group(0), re.IGNORECASE)
+                and other_actor(satz, marker.end(), bereich or absatz)):
             continue
         # Ein Warten vor dem Schritt oder in ihm hebt ihn auf: der Schritt hängt daran.
         # Ein späteres Warten nur dann nicht, wenn es eine rote Handlung betrifft.
@@ -774,7 +932,8 @@ def beurteile(nachricht):
     # Auch eine nur im Kontext genannte Freigabegrenze bleibt bindend.
     if (ROT.search(ende) and not ROT.search(absatz)
             and not WARTEND.search(absatz)
-            and re.search(r"\bich\s+(?:würde|empfehle)\b", absatz, re.IGNORECASE)
+            and any(not negated_action(absatz, m) for m in re.finditer(
+                r"\bich\s+(?:würde|empfehle)\b", absatz, re.IGNORECASE))
             and ERLAUBT.search(absatz)):
         return True, (
             "Die Antwort empfiehlt einen konkreten nächsten Schritt, während ein "
@@ -793,7 +952,7 @@ def beurteile(nachricht):
     # ADR-2026-09-14-154856: Der benannte Schritt darf weder am späteren Versand
     # noch an einem unbekannten Tätigkeitswort scheitern. Der übrige Text bleibt
     # Erlaubnis- und Abhängigkeitskontext; der Hinweis ist keine Freigabe.
-    schritt = next_step_sentence(absatz)
+    schritt = next_step_sentence(absatz, ende)
     if schritt:
         return True, (
             f"Die Antwort benennt diesen nächsten Schritt: \"{schritt}\". "
@@ -813,7 +972,7 @@ def beurteile(nachricht):
     if WARTEND.search(ende):
         return False, ""
     treffer_frage = FRAGE.search(absatz)
-    treffer_ansage = ANSAGE.search(absatz)
+    treffer_ansage = own_announcement(absatz, ende)
     if not treffer_frage and not treffer_ansage:
         return False, ""
     if not ERLAUBT.search(ende):
@@ -1377,6 +1536,102 @@ def selbstprobe_inventur():
     return fehler, len(inv_proben) + 4
 
 
+def selbstprobe_verneinung():
+    """Fälle zu ADR-2026-12-23-005711: Verneinung, fremder Handelnder und je Sperre ein
+    Gegenfall. Die ersten zwei sind die Anlasssätze vom 22.12.2026, der Text davor gekürzt."""
+    davor = "Die Prüfung ist fertig, den Stand führt die [Dachsitzung](#local_1).\n\n"
+    neg_proben = [
+        ("Der Kontext liegt bei 50 %. Ich verdichte nicht, weil hier keine Arbeit mehr folgt.", False),
+        ("- **Prüfstand:** Neue Testfälle nennen dieselbe Nummer.\n\nJournal, Cockpit und den Stand des Vorgangs habe ich nicht angefasst, die führt die "
+         "[Dachsitzung](#local_1). Im Paket ist nichts mehr offen; als Nächstes führt sie die "
+         "drei Zweige zusammen und spielt ein.", False),
+        # Verneinung, je Form ein Fall.
+        ("Die Datei gehört zu einer Testsitzung. Ich fasse sie nicht an.", False),
+        ("Ich fasse `stand.test.md` nicht an, sie gehört zu einer Testsitzung.", False),
+        ("Ich fasse [stand.md](file:///C:/x/stand.md) nicht an, das prüft die Testsitzung.", False),
+        ("Die Prüfung steht auf origin, ich committe deshalb nichts.", False),
+        ("Ich starte keinen weiteren Testlauf, der alte Nachweis gilt.", False),
+        ("Ich werde den Test nicht wiederholen.", False),
+        ("Den Test mache ich nicht.", False),
+        ("Ich arbeite jetzt bewusst nicht weiter: Der Test ist vorgemerkt.", False),
+        ("Die Messung ist abgelegt, von dir brauche ich gerade nichts.", False),
+        ("„Ich committe nichts“ war kein angekündigter Schritt, der Test ist fertig.", False),
+        ("Der Test ist fertig, das ist kein nächster Schritt.", False),
+        ("Auf PROD ist der Lead geprüft.\n\nIch würde an der Arbeitsweise nichts ändern.", False),
+        # Gegenfälle aus dem Auftrag: „nicht“ an anderer Stelle.
+        ("Ich committe das jetzt, das ist nicht rot.", True),
+        ("Ich warte nicht länger und baue als Nächstes die Messung.", True),
+        # Verneint ist nur eine Ergänzung, eine Eigenschaft oder die Reihenfolge.
+        ("Ich prüfe nicht nur den Stand, der Test gehört dazu.", True),
+        ("Ich prüfe die nicht gepushten Commits.", True),
+        ("Ich baue das nicht auf Port 9481.", True),
+        ("Ich messe mit keiner Änderung am Stand.", True),
+        ("Ich prüfe nichts anderes als den Stand.", True),
+        ("Ich mache keine Pause, der Test wartet.", True),
+        ("Ich baue die Prüfung und ändere nichts am Stand.", True),
+        ("Ich werde die Messung nicht morgen.", True),
+        # Verneintes Aufhören heißt weitermachen.
+        ("Ich stoppe nicht, der Test ist offen.", True),
+        ("Ich zögere nicht: Der Test wird gebaut.", True),
+        # Eine zweite eigene Handlung im selben Absatz hält weiter fest.
+        ("Ich verdichte nicht, sondern baue den Test.", True),
+        ("Ich verdichte nicht und prüfe den Stand.", True),
+        ("Ich verdichte nicht, baue den Test.", True),
+        ("Ich verdichte nicht. Baue jetzt den Test.", True),
+        ("Ich verdichte nicht. Stattdessen baue ich den Test.", True),
+        ("Stattdessen baue ich den Test. Ich verdichte nicht.", True),
+        ("Ich werde die Messung nicht abbrechen.", True),
+        ("Ich teste zweimal statt gar nicht.", True),
+        ("Ich teste lieber zweimal als gar nicht.", True),
+        ("Ich prüfe jetzt lieber alles als nichts.", True),
+        ("Ich prüfe das mit jeweils keinem Treffer.", True),
+        ("Ich prüfe das auf\nkeinem zweiten Rechner.", True),
+        ("Ich verdichte noch nicht, weil ich zuerst die Prüfung fertig baue.", True),
+        ("Ich rolle das noch nicht aus. Vorher muss ich messen.", True),
+        ("Ich fasse die Datei nicht an. Prüfe noch den eigenen Stand.", True),
+        ("Ich baue den Test und committe ihn nicht.", True),
+        ("Ich prüfe das nicht allein.", True),
+        ("Ich fasse die Datei nicht an, weil ich sie nicht prüfe.", False),
+        ("Ich verdichte nicht. Danach geht es mit dem Test weiter.", True),
+        ("Ich verdichte nicht. Ich prüfe den Stand.", True),
+        ("Ich verdichte nicht, weil der Test fehlt, und baue ihn.", True),
+        ("Das ist kein nächster Schritt, sondern Vorarbeit für den Test.", True),
+        ("Der nächste Schritt fehlt nicht, der Test ist dran.", True),
+        ("Auf PROD ist der Lead geprüft.\n\nIch würde den Test jetzt bauen.", True),
+        # Fremder Handelnder: andere Sitzung, Jürgen.
+        (davor + "Als Nächstes führt sie die Zweige zusammen.", False),
+        (davor + "Als Nächstes wertet die Sitzung den Test aus.", False),
+        ("Die Sitzung [Testlauf](#local_1) arbeitet weiter.\n\nAls Nächstes startet sie den Lauf.", False),
+        ("Als Nächstes baut die Leitstand-Sitzung die Auswertung.", False),
+        ("Als Nächstes startest du den Test auf dem Mac.", False),
+        ("Der Nachweis ist da, als Nächstes startest du den Test auf dem Mac.", False),
+        # Kein sicher fremder Handelnder: kein Anker, Sache statt Sitzung, Passiv, ohne
+        # Subjekt, eigene Beteiligung, diese Sitzung.
+        ("Die Prüfung steht. Als Nächstes führt sie die Zweige zusammen.", True),
+        (davor + "Als Nächstes bekommt sie einen Test.", True),
+        (davor + "Als Nächstes wird der Test gebaut.", True),
+        (davor + "Als Nächstes: Test bauen.", True),
+        (davor + "Als Nächstes startet sie den Lauf und ich messe.", True),
+        (davor + "Als Nächstes gibt sie mir den Test.", True),
+        (davor + "Als Nächstes prüft sie mein Skript.", True),
+        ("Als Nächstes startest du den Test auf dem Mac. Parallel dazu messe ich die Startzeit.", True),
+        # Eigene Handlung neben dem fremden Schritt (Inspektor, Befund 1).
+        ("Als Nächstes startest du die App. Den Test baue ich derweil.", True),
+        ("Als Nächstes startest du die App. Danach werte ich die Messung aus.", True),
+        (davor + "Als Nächstes führt sie die Zweige zusammen. Danach baue ich den Test.", True),
+        (davor + "Den Test baue ich hier weiter, als Nächstes führt sie die Zweige zusammen.", True),
+        ("Als Nächstes bekommst du von der Prüfung das Ergebnis.", True),
+        ("Der Nachweis liegt bei dieser Vorratssitzung. Als Nächstes führt sie den Test aus.", True),
+        (davor + "Als Nächstes führt sie die Zweige zusammen. Ich baue den Test.", True),
+    ]
+    fehler = []
+    for text, erwartet in neg_proben:
+        ist, _ = beurteile(text)
+        if ist != erwartet:
+            fehler.append(f"  Verneinung: erwartet {erwartet}, ist {ist}: {text[-110:]!r}")
+    return fehler, len(neg_proben)
+
+
 def entscheide(daten):
     """Der ganze Entscheidungsweg von main() ab der gelesenen Eingabe, damit die
     Selbstprobe die Verdrahtung mitprüft (Hinweis des Inspektors, 15.11.2026)."""
@@ -1854,6 +2109,8 @@ def selbstprobe():
     fehler.extend(fehler_sprech)
     fehler_inv, anzahl_inv = selbstprobe_inventur()
     fehler.extend(fehler_inv)
+    fehler_neg, anzahl_neg = selbstprobe_verneinung()
+    fehler.extend(fehler_neg)
     if fehler:
         print("Selbstprobe GESCHEITERT:", file=sys.stderr)
         print("\n".join(fehler), file=sys.stderr)
@@ -1861,7 +2118,8 @@ def selbstprobe():
     print(f"Selbstprobe bestanden ({len(proben)} Fälle, davon "
           f"{sum(1 for _, e in proben if e)} Positivfälle; dazu {anzahl_bitte} Fälle "
           f"der Prüfung Bitte am Ende, {anzahl_sammel} der Sammelstelle und "
-          f"{anzahl_sprech} zum Sprechtext, {anzahl_inv} zur Inventur vor der Archivfrage).")
+          f"{anzahl_sprech} zum Sprechtext, {anzahl_inv} zur Inventur vor der Archivfrage, "
+          f"{anzahl_neg} zur Verneinung und zum fremden Handelnden).")
     return 0
 
 
