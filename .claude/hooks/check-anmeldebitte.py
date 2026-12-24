@@ -55,7 +55,8 @@ AENDERN = re.compile(r'\b(?:änder\w*|geändert|zurücksetz\w*|zurückgesetzt)\b
 # „Bitte“ als Hauptwort („eine Bitte um Anmeldung“) ist keine Bitte an Jürgen.
 BITTE_NOMEN = re.compile(r'\b(?:eine|einer|jede|jeder|die|der|deine|meine|seine|ihre|keine|diese|dieser)\s+bitte\b')
 BERICHT = re.compile(r'\b(?:bevor|nachdem|hast|hattest|hatte|wolltest|musstest|konntest|bist|warst|wurde|wurden|ist|war|hat|habe|geklappt|erfolgreich)\b')
-FENCE = re.compile(r'```.*?(?:```|\Z)', re.S)
+FENCE = re.compile(r'(```|~~~).*?(?:\1|\Z)', re.S)  # Backtick- und Tilden-Fences (Codex-Befund Lauf 1)
+URL = re.compile(r'\b(?:https?|ftp)://\S+', re.I)  # vor dem Zerlegen entfernt, sonst trennt der Doppelpunkt die Bitte
 INLINE = re.compile(r'`[^`\n]*`')
 TEILSATZ = re.compile(r'[.!?;]+(?=\s|$)|[,:\n]+')  # Punkt nur vor Leerraum: Adressen wie a.b@c.de bleiben ganz
 PORT = re.compile(r'\bport\s+(\d{4,5})\b', re.I)
@@ -63,10 +64,12 @@ PORT = re.compile(r'\bport\s+(\d{4,5})\b', re.I)
 
 def bitte_teilsatz(text):
     """Der erste Teilsatz, der eine Bitte um Anmeldung ist, sonst None."""
-    rein = INLINE.sub(' ', FENCE.sub(' ', text or ''))
+    rein = URL.sub(' URL ', INLINE.sub(' ', FENCE.sub(' ', text or '')))
     for teil in TEILSATZ.split(rein):
         t = teil.strip().lower()
-        if not t or VERNEINT.search(t) or AENDERN.search(t):
+        # Eine Verneinung hebt nur einen Teilsatz ohne „bitte“ auf: „Gib bitte das nicht gespeicherte Kennwort ein“
+        # bleibt eine Bitte (Codex-Befund Lauf 1), „Du musst also nichts mehr anmelden“ nicht.
+        if not t or AENDERN.search(t) or (VERNEINT.search(t) and not re.search(r'\bbitte\b', BITTE_NOMEN.sub(' ', t))):
             continue
         if MUSTER[0].search(t):
             return teil.strip()
@@ -148,8 +151,6 @@ def main():
             strom.reconfigure(encoding='utf-8', errors='replace')
         except Exception:
             pass
-    if sys.argv[1:] == ['--selbstprobe']:
-        return selbstprobe()
     try:
         if os.environ.get('KEIN_ANMELDE_RIEGEL'):
             return 0
@@ -179,6 +180,8 @@ def selbstprobe():
         'Ich brauche dich kurz: melde dich bitte in Port 9440 mit Juergen.Beck@lm-ag.de an, dann lese ich weiter.',
         'Bestätige die Anforderung bitte in der Authenticator-App.',
         'Make.powerapps.com wartet auf die Anmeldung.\n\nKannst du dort das Kennwort eingeben?',
+        'Melde dich bitte unter https://make.powerapps.com/environments an.',
+        'Gib bitte das nicht gespeicherte Kennwort ein.',
     ]
     grauzone = [
         'Die Anmeldung im Profil lm hat geklappt.',
@@ -196,6 +199,7 @@ def selbstprobe():
         'Der Hook hält jede Bitte um Anmeldung an.',
         'Danach bestätige ich das gespeicherte Kennwort im Werkzeug.',
         'Bei Nein ändere bitte sofort dein Amazon-Passwort.',
+        'Der Entwurf lautet:\n\n~~~\nBitte melde dich im Edge-Fenster an.\n~~~\n\nEr ist nicht gesendet.',
     ]
     bitte = positiv[0]
     jetzt = datetime.datetime.now(datetime.timezone.utc)
@@ -271,6 +275,20 @@ def selbstprobe():
 
 
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--selbstprobe']:
+        # Außerhalb des fail-open-Zweigs: Eine scheiternde Selbstprobe endet mit Exit 2, nie mit 0 (Codex-Befund Lauf 1).
+        try:
+            for strom in (sys.stdout, sys.stderr):
+                try:
+                    strom.reconfigure(encoding='utf-8', errors='replace')
+                except Exception:
+                    pass
+            sys.exit(selbstprobe())
+        except SystemExit:
+            raise
+        except BaseException as e:
+            print('Selbstprobe konnte nicht laufen: %r' % (e,))
+            sys.exit(2)
     try:
         sys.exit(main())
     except Exception:
