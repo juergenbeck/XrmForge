@@ -248,6 +248,15 @@
             "command": "command -v python3 >/dev/null 2>&1 && PYBIN=python3 || PYBIN=python; D=\"${CLAUDE_PROJECT_DIR:-.}\"; [ -f \"$D/.claude/hooks/gib-saubere-ansprueche-frei.py\" ] || D=\"$(git rev-parse --show-toplevel 2>/dev/null)\"; HOOK=\"$D/.claude/hooks/gib-saubere-ansprueche-frei.py\"; [ -f \"$HOOK\" ] || exit 0; export CLAUDE_PROJECT_DIR=\"$D\"; \"$PYBIN\" -B \"$HOOK\""
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "shell": "bash",
+            "command": "command -v python3 >/dev/null 2>&1 && PYBIN=python3 || PYBIN=python; D=\"${CLAUDE_PROJECT_DIR:-.}\"; [ -f \"$D/.claude/hooks/check-anmeldebitte.py\" ] || D=\"$(git rev-parse --show-toplevel 2>/dev/null)\"; HOOK=\"$D/.claude/hooks/check-anmeldebitte.py\"; [ -f \"$HOOK\" ] || exit 0; export CLAUDE_PROJECT_DIR=\"$D\"; \"$PYBIN\" -B \"$HOOK\""
+          }
+        ]
       }
     ],
     "PostCompact": [
