@@ -55,8 +55,9 @@ AENDERN = re.compile(r'\b(?:änder\w*|geändert|zurücksetz\w*|zurückgesetzt)\b
 # „Bitte“ als Hauptwort („eine Bitte um Anmeldung“) ist keine Bitte an Jürgen.
 BITTE_NOMEN = re.compile(r'\b(?:eine|einer|jede|jeder|die|der|deine|meine|seine|ihre|keine|diese|dieser)\s+bitte\b')
 BERICHT = re.compile(r'\b(?:bevor|nachdem|hast|hattest|hatte|wolltest|musstest|konntest|bist|warst|wurde|wurden|ist|war|hat|habe|geklappt|erfolgreich)\b')
-FENCE = re.compile(r'(```|~~~).*?(?:\1|\Z)', re.S)  # Backtick- und Tilden-Fences (Codex-Befund Lauf 1)
-URL = re.compile(r'\b(?:https?|ftp)://\S+', re.I)  # vor dem Zerlegen entfernt, sonst trennt der Doppelpunkt die Bitte
+# Backtick- und Tilden-Fences, Zaun nur am Zeilenanfang (Codex-Befund Lauf 1, Rückfrage Runde 1).
+FENCE = re.compile(r'^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\1[ \t]*$|\Z)', re.M | re.S)
+URL = re.compile(r'\b(?:https?|ftp)://\S*[^\s.,;:!?)\]“”"\']', re.I)  # Satzzeichen am Ende bleibt stehen  # vor dem Zerlegen entfernt, sonst trennt der Doppelpunkt die Bitte
 INLINE = re.compile(r'`[^`\n]*`')
 TEILSATZ = re.compile(r'[.!?;]+(?=\s|$)|[,:\n]+')  # Punkt nur vor Leerraum: Adressen wie a.b@c.de bleiben ganz
 PORT = re.compile(r'\bport\s+(\d{4,5})\b', re.I)
@@ -181,6 +182,7 @@ def selbstprobe():
         'Bestätige die Anforderung bitte in der Authenticator-App.',
         'Make.powerapps.com wartet auf die Anmeldung.\n\nKannst du dort das Kennwort eingeben?',
         'Melde dich bitte unter https://make.powerapps.com/environments an.',
+        'Das ist der Link https://example.org. Kannst du dich anmelden?',
         'Gib bitte das nicht gespeicherte Kennwort ein.',
     ]
     grauzone = [
@@ -200,6 +202,7 @@ def selbstprobe():
         'Danach bestätige ich das gespeicherte Kennwort im Werkzeug.',
         'Bei Nein ändere bitte sofort dein Amazon-Passwort.',
         'Der Entwurf lautet:\n\n~~~\nBitte melde dich im Edge-Fenster an.\n~~~\n\nEr ist nicht gesendet.',
+        'Zitat:\n\n~~~~\nZeile mit ~~~ im Text\nBitte melde dich im Edge-Fenster an.\n~~~~\n\nNur zitiert.',
     ]
     bitte = positiv[0]
     jetzt = datetime.datetime.now(datetime.timezone.utc)
