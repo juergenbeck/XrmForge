@@ -1132,11 +1132,11 @@ MAX_FEEDBACK, MIN_WORK = 3, 3
 TAIL_BYTES = 64 * 1024 * 1024
 
 
-def turn_state(saetze):
+def turn_state(entries):
     """(eigene Meldungen in diesem Turn, Arbeitsaufrufe seit der letzten Meldung eines
     Stop-Hooks) aus den Einträgen, jüngster zuerst. None ohne Meldung oder ohne Turn-Anfang."""
     meldungen, arbeit, gemeldet = 0, 0, False
-    for satz in saetze:
+    for satz in entries:
         if (not isinstance(satz, dict) or satz.get("isSidechain")
                 or satz.get("type") not in TRANSKRIPT_TYPEN or not satz.get("timestamp")):
             continue

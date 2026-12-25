@@ -2,7 +2,7 @@
 # GENERATED FILE. DO NOT EDIT.
 # Source: werkzeuge/hook-sync/templates/python/check-turn-ende.py
 # Template-Version: codex-autarkie-v1
-# Source-SHA256: bdc8f3e82b76e0061835caf6ea8bbb7f0055fb6aa68ce027fe51a60f13fc3800
+# Source-SHA256: bb701ace990cf7cf00f5dd662f3033db3654ff17e6c928a0b65ce5bd00c40a9b
 """Stop-Hook: hält den Turn fest, solange die Antwort einen grünen Schritt benennt.
 
 Entscheid: ADR-2026-09-03-113147 (Das Anhalten des Turns wird geregelt, nicht die Form
@@ -1136,11 +1136,11 @@ MAX_FEEDBACK, MIN_WORK = 3, 3
 TAIL_BYTES = 64 * 1024 * 1024
 
 
-def turn_state(saetze):
+def turn_state(entries):
     """(eigene Meldungen in diesem Turn, Arbeitsaufrufe seit der letzten Meldung eines
     Stop-Hooks) aus den Einträgen, jüngster zuerst. None ohne Meldung oder ohne Turn-Anfang."""
     meldungen, arbeit, gemeldet = 0, 0, False
-    for satz in saetze:
+    for satz in entries:
         if (not isinstance(satz, dict) or satz.get("isSidechain")
                 or satz.get("type") not in TRANSKRIPT_TYPEN or not satz.get("timestamp")):
             continue
