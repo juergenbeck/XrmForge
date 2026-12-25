@@ -2,7 +2,7 @@
 # GENERATED FILE. DO NOT EDIT.
 # Source: werkzeuge/hook-sync/templates/python/check-turn-ende.py
 # Template-Version: codex-autarkie-v1
-# Source-SHA256: 86be9d9fc80c3968a2694baa8ffe00c662b4477b662a4a2716e1f940a985d470
+# Source-SHA256: bdc8f3e82b76e0061835caf6ea8bbb7f0055fb6aa68ce027fe51a60f13fc3800
 """Stop-Hook: hält den Turn fest, solange die Antwort einen grünen Schritt benennt.
 
 Entscheid: ADR-2026-09-03-113147 (Das Anhalten des Turns wird geregelt, nicht die Form
@@ -16,7 +16,8 @@ Verhalten ist von der Frage in die Ankündigung und von dort ins Schweigen ausge
 Nenner ist nicht der Wortlaut, sondern dass der Turn endet. Genau das misst dieser Hook.
 
 Vier Eigenschaften sind Teil des Entscheids, nicht Umsetzungsdetail:
-  * Er blockt höchstens einmal je Turn (stop_hook_active wird respektiert).
+  * Er blockt einmal je Turn, erneut nur bei einer Ankündigung nach echter Arbeit und
+    höchstens dreimal (`entscheide_erneut`, ADR-2026-12-25-194935).
   * Er ist fail-open: jeder Fehler endet mit 0. Ein defekter Hook darf nie festhalten.
   * Im Zweifel lässt er enden. Rot erkannt, nichts erkannt -> Turn endet.
   * Ventil: KEIN_TURN_RIEGEL=1 in der Umgebung schaltet ihn ab.
@@ -182,6 +183,15 @@ WARTEND = re.compile(
     r"im hintergrund|melde mich, sobald)",
     re.IGNORECASE,
 )
+
+# „Gerade läuft nichts" ist das Gegenteil von Warten, trägt aber dieselben Wörter
+# (ADR-2026-12-25-194935). Gilt nur in `step_in_paragraph`; bei Fragen an Jürgen bleibt
+# WARTEND allein maßgeblich, sonst hielte der Hook echte Entscheidungsfragen fest.
+NOTHING_RUNNING = re.compile(
+    r"(?:\bim hintergrund\s+)?\b(?:läuft|laufen)\s+(?:(?:gerade|noch|derzeit|jetzt|dort|dafür|"
+    r"hier|sonst|aktuell|im hintergrund)\s+){0,3}(?:nichts|kein\w*)\b"
+    r"(?:\s+(?:mehr|im hintergrund)\b)*|\bnichts\s+läuft\b", re.IGNORECASE)
+
 
 # --- Grüne Tätigkeiten: das, was ohne Rückfrage getan werden darf --------------------
 ERLAUBT = re.compile(
@@ -1015,7 +1025,185 @@ def beurteile(nachricht):
         "Ist der Schritt in Wahrheit rot (Text an Dritte, fremdes System, git-History, "
         "Geld- oder Rechtsfolge, unwiederbringliches Löschen) oder brauchst du wirklich "
         "eine fachliche Weichenstellung von Jürgen, dann sag das in einem Satz "
-        "ausdrücklich und beende den Turn; dieser Hook meldet sich kein zweites Mal."
+        "ausdrücklich und beende den Turn. Erneut meldet sich dieser Hook nur, wenn nach "
+        "weiterer Arbeit wieder eine Ankündigung am Ende steht."
+    )
+
+
+# --- Ankündigung vor der Schlussfrage und zweites Anhalten (ADR-2026-12-25-194935) ----
+CONTINUES = re.compile(
+    r"\b(?:(?:mache|fahre|arbeite)\s+ich|ich\s+(?:mache|fahre|arbeite))\b[^.!?\n]*\b(?:weiter|fort)\b",
+    re.IGNORECASE)
+# Beweislast umgekehrt: Nennt der Satz irgendeine Bedingung, Verneinung, Einschränkung oder
+# einen Zeitpunkt, zählt er nicht als ausführbarer Schritt; im Zweifel endet der Turn.
+DEPENDS = re.compile(
+    r"\b(?:wenn|sobald|falls|sofern|solange|bis\s+(?:du|d(?:ie|er|as|ein\w*)|zu\w*|dahin)|nachdem|nach|erst|"
+    r"dann|später|morgen|abends?|wart\w*|vorausge\w*|voraussetzung\w*|bedingung\w*|vorbehalt\w*|unter|nur|"
+    r"ohne|mit\s+(?:ja|ok|okay)|abhäng\w*|vielleicht|eventuell|möglich\w*|könnte|würde|sollte|müsste|"
+    r"dein\w*|dir|dich|du|jürgen\w*|freigabe\w*|zustimmung\w*|einwilligung|bestätigung|genehmigung|"
+    r"einverständnis|erlaubnis|antwort\w*|entscheidung\w*|rückmeldung\w*|"
+    r"nicht|nichts|nie(?!\s+(?!weiter)\w+te[nmrs]?\b)|niemals|weder|kaum|kein\w*)\b|\bam\s+\d", re.IGNORECASE)
+# Wer das Verdichten ansagt oder vorgemerkt hat, muss den Turn beenden. Beweislast umgekehrt:
+# Jeder Satz über das Verdichten gibt frei, außer er berichtet eine vergangene Verdichtung.
+COMPACTION = re.compile(r"verdicht", re.IGNORECASE)
+COMPACTION_PAST = re.compile(
+    r"\b(?:habe|hatte|wurde)\b[^.!?\n]*\bverdichtet\b|\b(?:nach|seit|vor)\s+(?:der|dem|einer)\s+"
+    r"(?:[a-zäöüß]+\s+)?\w*verdicht", re.IGNORECASE)
+
+
+def compacting(teile):
+    return any(COMPACTION.search(s) and not COMPACTION_PAST.search(s)
+               for t in teile for s in step_sentences(t))
+
+
+FENCED = re.compile(r"^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\1[`~]*[ \t]*$|\Z)", re.S | re.M)
+
+INLINE_CODE = re.compile(r"`[^`\n]*`")
+
+
+def _quoted_rest(m):
+    """Zitat oder Inline-Code entfernen, ein rotes Wort daraus aber stehen lassen: Es nennt den Gegenstand."""
+    rot = ROT.search(m.group(0))
+    return f" {rot.group(0)} " if rot else " "
+
+
+def own_paragraphs(nachricht):
+    """Die eigenen Absätze der Antwort. Bereinigt wird die ganze Antwort, bevor geteilt wird,
+    sonst zerfällt ein Codeblock mit Leerzeile."""
+    text = FENCED.sub(" ", ohne_sprechtext(nachricht))
+    text = "\n".join(z for z in text.splitlines() if not z.lstrip().startswith(">"))
+    text = INLINE_CODE.sub(_quoted_rest, ZITATSPANNE.sub(_quoted_rest, text))
+    return [t.strip() for t in re.split(r"\n\s*\n", text) if t.strip()]
+
+
+def step_in_paragraph(absatz):
+    """Ein eigener, unabhängiger nächster Schritt in diesem Absatz, sonst None."""
+    absatz = NOTHING_RUNNING.sub(" ", absatz)
+    if WARTEND.search(absatz):
+        return None
+    schritt = next_step_sentence(absatz)
+    if schritt and not DEPENDS.search(schritt):
+        return schritt
+    for satz in step_sentences(absatz):
+        if (CONTINUES.search(satz) and not DEPENDS.search(satz)
+                and (not ROT.search(satz) or kaufmaennischer_gegenstand(satz))):
+            return satz.strip()
+    return None
+
+
+def asks(absatz):
+    return any(eigene_frage(s) for s in question_sentences(absatz))
+
+
+def own_step_at_end(nachricht):
+    """Endet die Antwort mit Fragen an Jürgen, der nächste Schritt im Absatz davor. Endet sie
+    ohne Frage, der Schritt im letzten Absatz, wenn dort „es läuft nichts" den Hauptweg verdeckt."""
+    teile = own_paragraphs(nachricht)
+    i = len(teile)
+    while i and asks(teile[i - 1]):
+        i -= 1
+    if not i or compacting(teile):
+        return None
+    if i == len(teile) and not NOTHING_RUNNING.search("\n".join(teile[-2:])):
+        return None
+    return step_in_paragraph(teile[i - 1])
+
+
+def pruefe_eigenen_schritt(nachricht):
+    schritt = own_step_at_end(nachricht)
+    if not schritt:
+        return False, ""
+    return True, (
+        f"Die Antwort kündigt einen eigenen Schritt an und beendet den Turn: \"{schritt}\". Eine Frage "
+        "an Jürgen hält nur an, was von ihr abhängt (ADR-2026-12-25-194935). Ist der Schritt erlaubt "
+        "und ausführbar, führ ihn jetzt aus und wiederhole eine offene Frage danach im letzten Absatz. "
+        "Hängt er doch an der Antwort oder ist er blockiert oder freigabepflichtig, sag das in einem "
+        "Satz und stell die Frage erneut. Dieser Hinweis erteilt keine Freigabe."
+    )
+
+
+# Anfänge der eigenen Rückmeldungen, an denen `turn_state` sie im Transkript erkennt.
+OWN_FEEDBACK = ("Diese Antwort benennt ", "Die Antwort benennt diesen nächsten Schritt",
+                "Die Antwort empfiehlt einen konkreten nächsten Schritt", "Die Antwort kündigt ",
+                "Die Antwort erbittet etwas von Jürgen", "Inventur vor der Archivfrage")
+FEEDBACK_PREFIX = "Stop hook feedback:"
+PEER_PREFIX = "Another Claude session sent a message"
+# Nur diese Werkzeuge gelten als Arbeit. Unbekannte und Verwaltungsaufrufe (Seitenleiste,
+# Aufgabenliste, Dateikarte, Nachrichten) zählen nicht.
+WORK_TOOLS = {"Bash", "PowerShell", "Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "Grep", "Glob",
+              "Agent", "Task", "Workflow", "WebSearch", "WebFetch"}
+MAX_FEEDBACK, MIN_WORK = 3, 3
+TAIL_BYTES = 64 * 1024 * 1024
+
+
+def turn_state(saetze):
+    """(eigene Meldungen in diesem Turn, Arbeitsaufrufe seit der letzten Meldung eines
+    Stop-Hooks) aus den Einträgen, jüngster zuerst. None ohne Meldung oder ohne Turn-Anfang."""
+    meldungen, arbeit, gemeldet = 0, 0, False
+    for satz in saetze:
+        if (not isinstance(satz, dict) or satz.get("isSidechain")
+                or satz.get("type") not in TRANSKRIPT_TYPEN or not satz.get("timestamp")):
+            continue
+        inhalt = (satz.get("message") or {}).get("content")
+        bloecke = inhalt if isinstance(inhalt, list) else [{"type": "text", "text": str(inhalt or "")}]
+        bloecke = [b for b in bloecke if isinstance(b, dict)]
+        if satz["type"] == "assistant":
+            if not gemeldet:
+                arbeit += sum(b.get("type") == "tool_use" and b.get("name") in WORK_TOOLS for b in bloecke)
+            continue
+        if any(b.get("type") == "tool_result" for b in bloecke):
+            continue
+        text = "\n".join(str(b.get("text") or "") for b in bloecke if b.get("type") == "text").strip()
+        if text.startswith(FEEDBACK_PREFIX):
+            gemeldet = True
+            meldungen += any(o in text for o in OWN_FEEDBACK)
+        elif bloecke and (not satz.get("isMeta") or text.startswith(PEER_PREFIX)):
+            return (meldungen, arbeit) if gemeldet else None
+    return None
+
+
+def transcript_backwards(pfad):
+    """Einträge des Transkripts, jüngster zuerst, höchstens die letzten TAIL_BYTES."""
+    with open(pfad, "rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        fh.seek(max(0, fh.tell() - TAIL_BYTES))
+        zeilen = fh.read().split(b"\n")
+    for roh in reversed(zeilen):
+        try:
+            yield json.loads(roh.decode("utf-8", "replace"))
+        except ValueError:
+            continue
+
+
+def repeated_step(nachricht):
+    """Die Ankündigung im letzten Absatz einer Antwort ohne Schlussfrage, sonst None."""
+    teile = own_paragraphs(nachricht)
+    if not teile or asks(teile[-1]) or compacting(teile):
+        return None
+    return step_in_paragraph(teile[-1])
+
+
+def may_repeat(stand):
+    return bool(stand) and stand[0] < MAX_FEEDBACK and stand[1] >= MIN_WORK
+
+
+def entscheide_erneut(nachricht, transkript):
+    """Nach einer Meldung im selben Turn: nur eine Ankündigung ohne Frage, nur nach Arbeit."""
+    schritt = repeated_step(nachricht)
+    if not schritt:
+        return False, ""
+    try:
+        stand = turn_state(transcript_backwards(transkript))
+    except (OSError, TypeError, ValueError):
+        return False, ""
+    if not may_repeat(stand):
+        return False, ""
+    return True, (
+        f"Die Antwort kündigt erneut einen eigenen Schritt an und beendet den Turn: \"{schritt}\". Seit "
+        "der letzten Rückmeldung wurde gearbeitet, der Auftrag ist also nicht zu Ende "
+        "(ADR-2026-12-25-194935). Ist der Schritt erlaubt und ausführbar, führ ihn jetzt aus. Ist er "
+        "blockiert, freigabepflichtig oder hat Jürgen gestoppt, benenne das in einem Satz und beende "
+        "den Turn. Dieser Hinweis erteilt keine Freigabe."
     )
 
 
@@ -1146,8 +1334,11 @@ def pruefe_bitte_am_ende(nachricht):
 
 
 def beurteile_gesamt(nachricht):
-    """Erst der Turn-Riegel, dann die Bitte am Ende. Höchstens eine Rückmeldung je Turn."""
+    """Erst der Turn-Riegel, dann der eigene Schritt, dann die Bitte am Ende. Eine Rückmeldung je Aufruf."""
     blocken, grund = beurteile(nachricht)
+    if blocken:
+        return blocken, grund
+    blocken, grund = pruefe_eigenen_schritt(nachricht)
     if blocken:
         return blocken, grund
     return pruefe_bitte_am_ende(nachricht)
@@ -1669,12 +1860,140 @@ def selbstprobe_verneinung():
     return fehler, len(neg_proben)
 
 
+def selbstprobe_ankuendigung():
+    """Fälle zu ADR-2026-12-25-194935. Die ersten vier sind die Anlassfälle, gekürzt."""
+    frage = "\n\nIst dir Fassung A oder Fassung B lieber? Bitte „A“ oder „B“."
+    weiter = "Offen sind noch W6 und W7.\n\nDamit mache ich in der Reihenfolge weiter."
+    fehler = []
+    ank_proben = [
+        ("Ab hier fahre ich mit den Fällen W6 bis W8 fort, beginnend mit dem Testpaket für die Kunstrechnung. Die zwei Fragen halten nur ihren Teil an.\n\n"
+         "1. Soll das Secret neu ausgestellt werden? Bitte „ja“ oder „nein“.\n"
+         "2. Darf ich für W12 (kein Leserecht an der Rechnung) die Rollen tauschen? Ich empfehle „ja“.", True),
+        ("Als Nächstes kommt das Testpaket für W6 bis W8. Vorher messe ich, ob die Ausnahme passt." + frage, True),
+        ("Als Nächstes kommen die übrigen Fälle ins Testpaket: nie erzeugte und entwertete E-Rechnung. "
+         "Danach folgt W6. Gerade läuft nichts.", True),
+        ("Im Hintergrund läuft nichts mehr.\n\nMit W6 arbeite ich weiter.", True),
+        ("Im Strang läuft gerade nichts. Als Nächstes kommt die Nachmessung am 24.12.", False),
+        ("Mein Vorschlag:\n\n> Der Dienst ruht. Als Nächstes sichere ich die Datenbanken." + frage, False),
+        ("Im Text steht jetzt „Damit mache ich weiter“." + frage, False),
+        # „Es läuft nichts“ macht aus einer Frage an Jürgen keinen grünen Schritt.
+        ("Im Hintergrund läuft nichts.\n\nSoll ich das Paket zu Ende bauen oder abbrechen?", False),
+        ("Es läuft nichts im Hintergrund.\n\nIch baue Weg 1, wenn du zustimmst. Passt das?", False),
+        # Echtes Warten bleibt Warten.
+        ("Gerade läuft die Suite. Als Nächstes prüfe ich den Test.", False),
+        ("Es läuft noch, bisher keine Fehler. Als Nächstes prüfe ich den Test.", False),
+        # Schritt vor der Frage: abhängig, verneint, rot, wartend, verdichtend, eigene Frage.
+        ("Wenn du möchtest, mache ich dort weiter." + frage, False),
+        ("In diesem Strang arbeite ich nicht weiter." + frage, False),
+        ("Als Nächstes warte ich auf dein Ja zum Neustart." + frage, False),
+        ("Als Nächstes geht die Mail an Daniel raus." + frage, False),
+        ("Mit dem Deploy mache ich weiter." + frage, False),
+        ("Die Suite läuft noch. Mit W6 mache ich weiter." + frage, False),
+        ("Ich verdichte jetzt. Danach mache ich mit W6 weiter." + frage, False),
+        ("Mache ich mit W6 weiter?" + frage, False),
+        ("Der Test ist fertig." + frage, False),
+        ("Bis du antwortest, ruht der Rest. Bis zur Freigabe arbeite ich an W6 weiter." + frage, False),
+        # Codex Lauf 1: Verneinung, Voraussetzung, Verdichten im anderen Absatz, Codeblock.
+        ("Ich arbeite weder an W6 noch an W7 weiter." + frage, False),
+        ("Nur mit Zustimmung arbeite ich weiter." + frage, False),
+        ("Mit Zustimmung arbeite ich weiter." + frage, False),
+        ("Unter Umständen arbeite ich weiter." + frage, False),
+        ("Daran arbeite ich nie weiter." + frage, False),
+        ("Mit W6 mache ich unter der Voraussetzung weiter, dass der Test besteht." + frage, False),
+        ("Ich verdichte jetzt den Kontext.\n\nMit W6 mache ich weiter." + frage, False),
+        ("Der Kontext wird jetzt verdichtet.\n\nMit W6 mache ich weiter." + frage, False),
+        ("Die Verdichtung ist vorgemerkt.\n\nMit Baustein 3 mache ich weiter." + frage, False),
+        ("Vorgemerkt ist die Verdichtung.\n\nMit Baustein 3 mache ich weiter." + frage, False),
+        ("Gleich verdichtet die Sitzung.\n\nMit Baustein 3 mache ich weiter." + frage, False),
+        ("Bei 29 % habe ich verdichtet.\n\nMit Baustein 3 mache ich weiter." + frage, True),
+        ("**JETZT SAGEN:**\n\n„Damit mache ich weiter.“\n\nMit W6 mache ich weiter." + frage, True),
+        ("Sag der Runde: „" + "Der Plan steht. " * 14 + "Damit mache ich weiter.“" + frage, False),
+        ("Nach der Verdichtung sind alle Dateien gelesen.\n\nMit W6 mache ich weiter." + frage, True),
+        ("```\nBeispiel:\n\nDamit mache ich weiter.\n```" + frage, False),
+        ("~~~\nBeispiel:\n\nDamit mache ich weiter.\n~~~" + frage, False),
+        ("````\n```\nBeispiel:\n\nDamit mache ich weiter.\n```\n````" + frage, False),
+        ("Beispielsatz: `Mit W6 arbeite ich weiter.`" + frage, False),
+        ("Ich starte jetzt die Kontextverdichtung. Damit mache ich beim Wiedereinstieg weiter." + frage, False),
+        ("Mit dem `git push --force` mache ich weiter." + frage, False),
+        ("Mit Schritt „Deploy“ mache ich weiter." + frage, False),
+        ("Mit Schritt „Suite“ mache ich weiter." + frage, True),
+        ("Mit W6 arbeite ich weiter.\n\n**Ist dir Fassung A oder B lieber?** Bitte „A“ oder „B“.", True),
+        ("Ich arbeite an W6 weiter." + frage, True),
+    ]
+    for text, erwartet in ank_proben:
+        ist, _ = beurteile_gesamt(text)
+        if ist != erwartet:
+            fehler.append(f"  Ankündigung: erwartet {erwartet}, ist {ist}: {text[:110]!r}")
+
+    def zeile(typ, inhalt, **mehr):
+        return json.dumps({"type": typ, "timestamp": "2026-12-25T17:00:00Z", "message": {"content": inhalt}, **mehr})
+    start = zeile("user", "Mach weiter")
+    meldung = zeile("user", FEEDBACK_PREFIX + "\nDie Antwort benennt diesen nächsten Schritt: x", isMeta=True)
+    fremd = zeile("user", FEEDBACK_PREFIX + "\nSITZUNGSSTATUS am Turn-Ende", isMeta=True)
+    werkzeug = zeile("assistant", [{"type": "tool_use", "name": "Bash", "id": "1"}])
+    ergebnis = zeile("user", [{"type": "tool_result", "tool_use_id": "1"}])
+    verwaltung = zeile("assistant", [{"type": "tool_use", "name": "mcp__ccd_sidebar__move_sessions", "id": "2"}])
+    arbeit = [werkzeug, ergebnis] * 3
+    aufgaben = [zeile("assistant", [{"type": "tool_use", "name": n, "id": "3"}])
+                for n in ("TaskCreate", "TaskUpdate", "TaskList", "SendUserFile")]
+    bild = zeile("user", [{"type": "image", "source": {}}])
+    peer = zeile("user", PEER_PREFIX + ": weiter", isMeta=True)
+    hinweis = zeile("user", "<system-reminder> Hinweis", isMeta=True)
+    folgen = [
+        ("Anlassfall 17:32", [start, meldung] + arbeit, weiter, True),
+        ("nach fremder Meldung", [start, fremd] + arbeit, weiter, True),
+        ("dritte Meldung", [start] + [meldung] * 2 + arbeit, weiter, True),
+        ("zwei eigene und eine fremde Meldung", [start, meldung, meldung, fremd] + arbeit, weiter, True),
+        ("keine Meldung im Transkript", [start] + arbeit, weiter, False),
+        ("Verdichtung vorgemerkt", [start, meldung] + arbeit,
+         "Die Verdichtung ist vorgemerkt. Danach mache ich mit Baustein 3 weiter.", False),
+        ("vierte Meldung", [start] + [meldung] * 3 + arbeit, weiter, False),
+        ("frühere Turns zählen nicht", [start] + [meldung] * 3 + [start, meldung] + arbeit, weiter, True),
+        ("zu wenig Arbeit", [start, meldung] + arbeit[:4], weiter, False),
+        ("Arbeit nur vor der Meldung", [start] + arbeit + [meldung], weiter, False),
+        ("nur Verwaltung", [start, meldung] + [verwaltung] * 3, weiter, False),
+        ("nur Aufgabenliste und Dateikarte", [start, meldung] + aufgaben, weiter, False),
+        ("Bild beginnt einen Turn", [start] + [meldung] * 3 + [bild, fremd] + arbeit, weiter, True),
+        ("Nachricht einer Sitzung beginnt einen Turn", [start] + [meldung] * 3 + [peer, fremd] + arbeit, weiter, True),
+        ("Hinweis der App beginnt keinen Turn", [start, meldung, hinweis] + arbeit, weiter, True),
+        ("Unteragent zählt nicht", [start, meldung] + [zeile("assistant", [{"type": "tool_use", "name": "Bash"}],
+                                                           isSidechain=True)] * 3, weiter, False),
+        ("Turn-Anfang fehlt", [meldung] + arbeit, weiter, False),
+        ("Frage am Ende", [start, meldung] + arbeit, "Damit mache ich weiter. Passt das?", False),
+        ("Verdichten", [start, meldung] + arbeit, "Ich verdichte jetzt, danach mache ich mit W6 weiter.", False),
+        ("Verdichten im Absatz davor", [start, meldung] + arbeit, "Ich verdichte jetzt den Kontext.\n\nMit W6 mache ich weiter.", False),
+        ("fette Frage am Ende", [start, meldung] + arbeit, "**Damit mache ich weiter, passt das?** Bitte A oder B.", False),
+        ("ohne Ankündigung", [start, meldung] + arbeit, "Alles committet und gepusht.", False),
+    ]
+    with tempfile.TemporaryDirectory() as ordner:
+        pfad = os.path.join(ordner, "t.jsonl")
+        for name, zeilen, text, erwartet in folgen:
+            with open(pfad, "w", encoding="utf-8") as fh:
+                fh.write("\n".join(zeilen) + "\n")
+            ist, _ = entscheide({"stop_hook_active": True, "last_assistant_message": text, "transcript_path": pfad})
+            if ist != erwartet:
+                fehler.append(f"  Ankündigung, {name}: erwartet {erwartet}, ist {ist}")
+        ist, _ = entscheide({"stop_hook_active": True, "last_assistant_message": weiter,
+                             "transcript_path": os.path.join(ordner, "fehlt.jsonl")})
+        if ist:
+            fehler.append("  Ankündigung, Transkript fehlt: hält trotzdem fest")
+    # Jede eigene Rückmeldung muss `turn_state` wiedererkennen, sonst zählt die Grenze nicht.
+    texte = [beurteile("Ich baue jetzt den Test.")[1], beurteile("Als Nächstes baue ich den Test.")[1],
+             beurteile("Auf PROD ist der Lead geprüft.\n\nIch würde den Test jetzt bauen.")[1],
+             beurteile_gesamt("Als Nächstes kommt das Testpaket." + frage)[1],
+             pruefe_bitte_am_ende("Ich brauche von dir eine Zahl. Bitte prüf das.\n\nFertig.")[1]]
+    for t in texte:
+        if not t.startswith(OWN_FEEDBACK):
+            fehler.append(f"  Ankündigung: eigene Meldung nicht wiedererkannt: {t[:60]!r}")
+    return fehler, len(ank_proben) + len(folgen) + 1 + len(texte)
+
+
 def entscheide(daten):
     """Der ganze Entscheidungsweg von main() ab der gelesenen Eingabe, damit die
     Selbstprobe die Verdrahtung mitprüft (Hinweis des Inspektors, 15.11.2026)."""
-    if daten.get("stop_hook_active"):
-        return False, ""                        # schon einmal geblockt, jetzt durchlassen
     nachricht = daten.get("last_assistant_message") or ""
+    if daten.get("stop_hook_active"):           # in diesem Turn schon einmal festgehalten
+        return entscheide_erneut(nachricht, daten.get("transcript_path"))
     blocken, grund = beurteile_gesamt(nachricht)
     if blocken:
         return blocken, grund
@@ -2148,6 +2467,8 @@ def selbstprobe():
     fehler.extend(fehler_inv)
     fehler_neg, anzahl_neg = selbstprobe_verneinung()
     fehler.extend(fehler_neg)
+    fehler_ank, anzahl_ank = selbstprobe_ankuendigung()
+    fehler.extend(fehler_ank)
     if fehler:
         print("Selbstprobe GESCHEITERT:", file=sys.stderr)
         print("\n".join(fehler), file=sys.stderr)
@@ -2156,7 +2477,8 @@ def selbstprobe():
           f"{sum(1 for _, e in proben if e)} Positivfälle; dazu {anzahl_bitte} Fälle "
           f"der Prüfung Bitte am Ende, {anzahl_sammel} der Sammelstelle und "
           f"{anzahl_sprech} zum Sprechtext, {anzahl_inv} zur Inventur vor der Archivfrage, "
-          f"{anzahl_neg} zur Verneinung und zum fremden Handelnden).")
+          f"{anzahl_neg} zur Verneinung und zum fremden Handelnden, "
+          f"{anzahl_ank} zur Ankündigung vor einer Frage und nach Arbeit).")
     return 0
 
 
