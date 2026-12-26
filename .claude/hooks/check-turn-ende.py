@@ -389,10 +389,29 @@ def other_actor(absatz, ende, bereich):
     return m.group("sitzung") is None or bool(OTHER_SESSION.search(bereich))
 
 
+# Umgestellte Aussage über Haben, Brauchen oder Vergangenes: Das Verb steht vor „ich", ANSAGE
+# hält dahinter „gerade", „beide" oder „keine" für das Verb („Von dir brauche ich gerade
+# nichts"). Steht dort eine Handlung („Danach prüfe ich beide Fassungen"), bleibt es eine
+# Ankündigung (Nachtrag 2 vom 26.12.2026, ADR-2026-12-25-194935). „Dafür brauche ich deine
+# Entscheidung" hält weiter an: Zweimal folgte darauf Arbeit, die ohne Jürgen ging.
+STATE_BEFORE = re.compile(
+    r"\b(habe|hatte|hätte|brauche|bräuchte|benötige|musste|konnte|durfte|wollte)[*_]*[ \t]+[*_]*\Z", re.IGNORECASE)
+NEED_VERBS = ("brauche", "bräuchte", "benötige")
+YOURS_IN_SENTENCE = re.compile(r"[^.!?\n]*\bdeine\b", re.IGNORECASE)
+
+
+def state_before(absatz, m):
+    """Steht das Verb schon vor „ich", und ist es keine Bitte um etwas von Jürgen?"""
+    verb = STATE_BEFORE.search(absatz[:m.start()])
+    if verb is None:
+        return False
+    return not (verb.group(1).lower() in NEED_VERBS and YOURS_IN_SENTENCE.match(absatz, m.start()))
+
+
 def own_announcement(absatz, bereich):
     """Der erste ANSAGE-Treffer, der eine eigene Handlung ankündigt, sonst None."""
     for m in ANSAGE.finditer(absatz):
-        if negated_action(absatz, m):
+        if negated_action(absatz, m) or state_before(absatz, m):
             continue
         if m.group(0).lower() == "als nächstes" and other_actor(absatz, m.end(), bereich):
             continue
@@ -1796,6 +1815,38 @@ def selbstprobe_verneinung():
         ("Ich sitze davor, der Test ist fertig.", False),
         ("Ich bekomme jetzt den Test wieder zum Laufen.", True),
         ("Ich warte jetzt nur noch auf die Freigabe von Jürgen für den Test.", True),
+        # Das Verb steht vor „ich“ (Meldung vom 26.12.2026), dahinter folgt keins.
+        ("Der Test ist fertig, danach baue niemand mehr. Von dir brauche ich gerade nichts.", False),
+        ("Nach dem Ausliefern habe ich beide Sprachen geprüft, der Test stimmt.", False),
+        ("Den Test hatte ich heute schon.", False),
+        ("Dafür brauche **ich eine** Zahl aus dem Test.", False),
+        ("Danach prüfe ich beide Fassungen.", True),
+        ("Den Test baue ich gerade.", True),
+        ("Von dir brauche ich gerade nichts. Ich baue den Test.", True),
+        ("Was ich brauche, ich prüfe es im Test.", True),
+        # Bitte um Jürgens Entscheidung, hinter der ausführbare Arbeit stand (Codex, 26.12.2026).
+        ("Der Test zum dritten Artikel ist angekündigt. Für beides brauche ich deine Entscheidung.", True),
+        ("Für den Test bräuchte ich deine Liste oder die Inventur.", True),
+        ("Für den Test benötige ich deine Zustimmung.", True),
+        ("Für den Test brauche ich ihre Liste der Ordner oder deine Zustimmung, die Ablage-Inventur zu nutzen.", True),
+        ("Für den Test brauche ich keine Liste. Danke für deine Zustimmung.", False),
+        ("Den Test hätte ich beide Male gebraucht.", False),
+        ("Für den Test bräuchte ich eine Zahl.", False),
+        ("Für den Test benötige ich keine Zahl.", False),
+        ("Den Test musste ich heute neu starten.", False),
+        ("Den Test konnte ich heute abschließen.", False),
+        ("Den Test durfte ich heute wiederholen.", False),
+        ("Den Test wollte ich heute zeigen.", False),
+        ("Im Test habe ich deine Änderung übernommen.", False),
+        ("Nach dem Test **habe** ich beide Ergebnisse verglichen.", False),
+        ("## Was ich bereits habe\nIch prüfe den Test.", True),
+        ("## Was ich bereits habe  \nIch prüfe den Test.", True),
+        # Bis dahin ungebundene Einträge der Listen (Hinweis des Inspektors).
+        ("Ich hatte jetzt den Test.", False),
+        ("Ich bleibe jetzt beim Test.", False),
+        ("Ich warte jetzt darauf, dass der Test dich erreicht.", True),
+        ("Ich warte jetzt darauf, dass der Test dir passt.", True),
+        ("Ich warte jetzt darauf, dass der Test endet. Von dir fehlt nichts.", False),
         ("Ich habe jetzt festgelegt, was der Test zeigt.", False),
         ("Der Test ist gestartet. Ich warte jetzt, bis der zweite Lauf fertig wird.", False),
         ("Ich warte jetzt darauf, dass der Test endet.", False),
