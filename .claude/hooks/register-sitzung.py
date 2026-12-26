@@ -12,10 +12,11 @@ sie erreichbar ist und wie sie andere adressiert.
 In der Desktop-App trägt er die Anschreibadresse selbst ein (ADR-2026-12-26-105840 im Repo
 claudecode): Die App gibt ihre Kennung `local_...` in CLAUDE_CODE_HOST_SESSION_ID mit, und SendMessage
 nimmt genau diese an. Eine Sitzung, die aus einer anderen heraus im Terminal startet, kann die
-Variable erben; deshalb gilt sie nur, wenn die App-Datei der Kennung diese Sitzung nennt. Nennt sie
-noch keine (die Sitzung startet gerade), holt die nächste Eingabe das Eintragen nach; bestätigt die
-App die Kennung dann doch nicht, kommt der Pflichtschritt dort. In allen anderen Fällen meldet die
-Sitzung ihren Namen wie bisher selbst. Ein gemeldeter Name bleibt, eine `local_...`-Adresse wird bei
+Variable erben; dann nennt die App-Datei der Kennung die andere, und sie gilt nicht. Bei einer neuen
+Sitzung nennt die App-Datei beim Start noch keine Sitzung oder fehlt noch ganz (26.12.2026: 35 und 1
+von 36 neuen Sitzungen); dann trägt der Start die Kennung vorläufig ein, denn viele Sitzungen bekommen
+nur eine Eingabe. Die Eingaben prüfen nach: Nennt die Datei eine andere Sitzung oder fehlt sie auch bei
+der zweiten Eingabe, fällt die Kennung weg, und der Pflichtschritt kommt dort. In allen anderen Fällen meldet die Sitzung ihren Namen wie bisher selbst. Ein gemeldeter Name bleibt, eine `local_...`-Adresse wird bei
 jedem Start neu bestätigt und fällt sonst weg. Nennt das Ereignis eine andere Sitzung als die
 Umgebung, ist die Umgebung geerbt: Name und Adresse im Eintrag gehören dann der Elternsitzung und
 bleiben unberührt.
@@ -37,7 +38,7 @@ except Exception:
     pass
 
 
-PASSEND, STARTEND, UNBEKANNT = 'passend', 'startend', 'unbekannt'
+PASSEND, STARTEND, FEHLT, UNBEKANNT = 'passend', 'startend', 'fehlt', 'unbekannt'
 
 
 def app_ordner():
@@ -58,14 +59,18 @@ def app_kennung(session_id):
     konto = os.environ.get('CLAUDE_CODE_ACCOUNT_UUID')
     firma = os.environ.get('CLAUDE_CODE_ORGANIZATION_UUID')
     teile = [glob.escape(konto), glob.escape(firma)] if konto and firma else ['*', '*']
+    ablagen = [os.path.join(glob.escape(ordner), 'claude-code-sessions') for ordner in app_ordner()]
+    if (any(glob.glob(os.path.join(a, *teile)) for a in ablagen)
+            and not any(glob.glob(os.path.join(a, '*', '*', kennung + '.json')) for a in ablagen)):
+        return kennung, FEHLT
     befund = UNBEKANNT
-    for ordner in app_ordner():
-        for datei in glob.glob(os.path.join(glob.escape(ordner), 'claude-code-sessions', *teile, kennung + '.json')):
+    for ablage in ablagen:
+        for datei in glob.glob(os.path.join(ablage, *teile, kennung + '.json')):
             try:
                 with open(datei, encoding='utf-8') as fh:
                     genannt = json.load(fh).get('cliSessionId')
             except Exception:
-                continue
+                genannt = None    # wird gerade geschrieben
             if genannt == session_id:
                 return kennung, PASSEND
             if not genannt:
@@ -78,13 +83,13 @@ def umgebung_geerbt(reg, ereignis_id):
     return bool(ereignis_id) and ereignis_id != reg.eigene_session_id()
 
 
-def trage_app_kennung_ein(reg, ich):
+def trage_app_kennung_ein(reg, ich, beim_start=False):
     """Trägt die App-Kennung als Anschreibadresse ein, wo keine gemeldet ist. Liefert den Befund."""
     name = ich.get('anschreibname') or ''
     if name and not name.startswith('local_'):
         return PASSEND
     kennung, befund = app_kennung(reg.eigene_session_id())
-    if befund == PASSEND and name != kennung and reg.melde_anschreibname(kennung):
+    if (befund == PASSEND or beim_start and befund in (STARTEND, FEHLT)) and name != kennung and reg.melde_anschreibname(kennung):
         ich['anschreibname'] = kennung
     return befund
 
@@ -99,7 +104,7 @@ def vergiss_app_kennung(reg, ich):
 
 
 def merker(ich):
-    """Datei, die festhält, dass der Start das Eintragen auf die nächste Eingabe verschoben hat."""
+    """Datei, die festhält, dass die App die Kennung beim Start noch nicht bestätigt hat."""
     return os.path.join(tempfile.gettempdir(), 'claude-register-startend-%s' % ich['kennung'])
 
 
@@ -126,8 +131,14 @@ def bei_eingabe(reg, ich):
     befund = trage_app_kennung_ein(reg, ich)
     if befund == STARTEND or not os.path.exists(merker(ich)):
         return
+    if befund == FEHLT and not os.path.getsize(merker(ich)):
+        with open(merker(ich), 'w') as fh:    # Die App kann noch dabei sein; bei der zweiten Eingabe nicht mehr.
+            fh.write('1')
+        return
     os.remove(merker(ich))
-    if befund == UNBEKANNT:
+    if befund != PASSEND:
+        if ich.get('anschreibname'):
+            vergiss_app_kennung(reg, ich)
         melde('UserPromptSubmit', ['SITZUNGSREGISTER (Hook register-sitzung)', '',
                                    'Deine Adresse im Register: %s' % ich.get('adresse'), ''] + pflichtschritt(reg))
 
@@ -165,9 +176,12 @@ def main():
         befund = UNBEKANNT
         ich = {k: v for k, v in ich.items() if k != 'anschreibname'}
     else:
-        befund = trage_app_kennung_ein(reg, ich)
-        if befund != PASSEND and ich.get('anschreibname'):
+        befund = trage_app_kennung_ein(reg, ich, beim_start=True)
+        if befund == UNBEKANNT and ich.get('anschreibname'):
             vergiss_app_kennung(reg, ich)
+    if befund in (STARTEND, FEHLT):
+        with open(merker(ich), 'w'):
+            pass
     fremde = [e for e in eintrag if e.get('kennung') != ich.get('kennung')]
 
     zeilen = [
@@ -181,10 +195,6 @@ def main():
         hinweis = reg.unterscheidungs_hinweis(ich, eintrag)
         if hinweis:
             zeilen.append(hinweis)
-    elif befund == STARTEND:
-        zeilen.append('Deine Anschreibadresse (local_...) trägt dieser Hook bei der ersten Eingabe selbst ein.')
-        with open(merker(ich), 'w'):
-            pass
     else:
         zeilen += [''] + pflichtschritt(reg)
     if fremde:
