@@ -9,11 +9,25 @@ Lebenszeichen frisch und meldet nichts.
 Bei SessionStart nennt er die eigene Adresse einmal, damit die Sitzung weiß, unter welchem Namen
 sie erreichbar ist und wie sie andere adressiert.
 
+In der Desktop-App trägt er die Anschreibadresse selbst ein (ADR-2026-12-26-105840 im Repo
+claudecode): Die App gibt ihre Kennung `local_...` in CLAUDE_CODE_HOST_SESSION_ID mit, und SendMessage
+nimmt genau diese an. Eine Sitzung, die aus einer anderen heraus im Terminal startet, kann die
+Variable erben; deshalb gilt sie nur, wenn die App-Datei der Kennung diese Sitzung nennt. Nennt sie
+noch keine (die Sitzung startet gerade), holt die nächste Eingabe das Eintragen nach; bestätigt die
+App die Kennung dann doch nicht, kommt der Pflichtschritt dort. In allen anderen Fällen meldet die
+Sitzung ihren Namen wie bisher selbst. Ein gemeldeter Name bleibt, eine `local_...`-Adresse wird bei
+jedem Start neu bestätigt und fällt sonst weg. Nennt das Ereignis eine andere Sitzung als die
+Umgebung, ist die Umgebung geerbt: Name und Adresse im Eintrag gehören dann der Elternsitzung und
+bleiben unberührt.
+
 Fail-open: jeder Fehler -> Exit 0.
 """
+import glob
 import json
 import os
+import re
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -21,6 +35,101 @@ try:
     sys.stdout.reconfigure(encoding='utf-8')
 except Exception:
     pass
+
+
+PASSEND, STARTEND, UNBEKANNT = 'passend', 'startend', 'unbekannt'
+
+
+def app_ordner():
+    """Mögliche Datenordner der Desktop-App (Windows, Windows alt, macOS)."""
+    lokal, roaming = os.environ.get('LOCALAPPDATA'), os.environ.get('APPDATA')
+    ordner = sorted(glob.glob(os.path.join(glob.escape(lokal), 'Claude-Data', 'claude_*'))) if lokal else []
+    if roaming:
+        ordner.append(os.path.join(roaming, 'Claude'))
+    ordner.append(os.path.join(os.path.expanduser('~'), 'Library', 'Application Support', 'Claude'))
+    return ordner
+
+
+def app_kennung(session_id):
+    """(Kennung `local_...`, Befund): Führt die Desktop-App genau diese Sitzung unter ihrer Kennung?"""
+    kennung = os.environ.get('CLAUDE_CODE_HOST_SESSION_ID') or ''
+    if not session_id or not re.fullmatch(r'local_[\w-]+', kennung):
+        return '', UNBEKANNT
+    konto = os.environ.get('CLAUDE_CODE_ACCOUNT_UUID')
+    firma = os.environ.get('CLAUDE_CODE_ORGANIZATION_UUID')
+    teile = [glob.escape(konto), glob.escape(firma)] if konto and firma else ['*', '*']
+    befund = UNBEKANNT
+    for ordner in app_ordner():
+        for datei in glob.glob(os.path.join(glob.escape(ordner), 'claude-code-sessions', *teile, kennung + '.json')):
+            try:
+                with open(datei, encoding='utf-8') as fh:
+                    genannt = json.load(fh).get('cliSessionId')
+            except Exception:
+                continue
+            if genannt == session_id:
+                return kennung, PASSEND
+            if not genannt:
+                befund = STARTEND
+    return kennung, befund
+
+
+def umgebung_geerbt(reg, ereignis_id):
+    """Nennt das Ereignis eine andere Sitzung als die Umgebung, stammt diese von der Elternsitzung."""
+    return bool(ereignis_id) and ereignis_id != reg.eigene_session_id()
+
+
+def trage_app_kennung_ein(reg, ich):
+    """Trägt die App-Kennung als Anschreibadresse ein, wo keine gemeldet ist. Liefert den Befund."""
+    name = ich.get('anschreibname') or ''
+    if name and not name.startswith('local_'):
+        return PASSEND
+    kennung, befund = app_kennung(reg.eigene_session_id())
+    if befund == PASSEND and name != kennung and reg.melde_anschreibname(kennung):
+        ich['anschreibname'] = kennung
+    return befund
+
+
+def vergiss_app_kennung(reg, ich):
+    """Nimmt eine früher eingetragene App-Adresse heraus, die die App nicht mehr bestätigt."""
+    ich.pop('anschreibname', None)
+    datei = reg.register_verzeichnis() / ('%s.json' % ich['kennung'])
+    eintrag = json.loads(datei.read_text(encoding='utf-8'))
+    eintrag.pop('anschreibname', None)
+    reg.schreibe(eintrag)
+
+
+def merker(ich):
+    """Datei, die festhält, dass der Start das Eintragen auf die nächste Eingabe verschoben hat."""
+    return os.path.join(tempfile.gettempdir(), 'claude-register-startend-%s' % ich['kennung'])
+
+
+def pflichtschritt(reg):
+    return [
+        'PFLICHTSCHRITT, einmal je Sitzung: Die Adresse oben ist NICHT der Name, unter dem '
+        'SendMessage dich erreicht, und der Sitzungstitel auch nicht (ADR-2026-08-29-211414).',
+        'Ruf einmal ListAgents auf - die erste Zeile nennt deinen Namen - und trage ihn ein.',
+        'Der Name allein genügt nicht, wenn ihn eine zweite Sitzung auch trägt: leg die '
+        'vollständige Ausgabe in eine Datei und übergib sie, dann trägt das Werkzeug die '
+        'unterscheidende Referenz selbst nach (ADR-2026-09-01-195703).',
+        '    %s "<name>" --peers <datei>' % reg.werkzeug_aufruf('melde-namen.py'),
+        'Ohne das kann dich keine andere Sitzung anschreiben.',
+    ]
+
+
+def melde(ereignis, zeilen):
+    print(json.dumps({'hookSpecificOutput': {
+        'hookEventName': ereignis,
+        'additionalContext': '\n'.join(zeilen)}}, ensure_ascii=False))
+
+
+def bei_eingabe(reg, ich):
+    befund = trage_app_kennung_ein(reg, ich)
+    if befund == STARTEND or not os.path.exists(merker(ich)):
+        return
+    os.remove(merker(ich))
+    if befund == UNBEKANNT:
+        melde('UserPromptSubmit', ['SITZUNGSREGISTER (Hook register-sitzung)', '',
+                                   'Deine Adresse im Register: %s' % ich.get('adresse'), ''] + pflichtschritt(reg))
 
 
 def main():
@@ -35,8 +144,16 @@ def main():
     ereignis = daten.get('hook_event_name') or ''
 
     import sitzungsregister_lib as reg
+    geerbt = umgebung_geerbt(reg, daten.get('session_id'))
     pfad = reg.herzschlag()
-    if pfad is None or ereignis != 'SessionStart':
+    if pfad is None:
+        return 0
+    if ereignis != 'SessionStart':
+        with open(pfad, encoding='utf-8') as fh:
+            ich = json.load(fh)
+        # Erst nach dem Schließen: Windows ersetzt keine geöffnete Datei.
+        if not geerbt:
+            bei_eingabe(reg, ich)
         return 0
 
     eintrag = reg.lies_register(entferne_verwaiste=False)
@@ -44,6 +161,13 @@ def main():
     if not eigene:
         return 0
     ich = eigene[0]
+    if geerbt:
+        befund = UNBEKANNT
+        ich = {k: v for k, v in ich.items() if k != 'anschreibname'}
+    else:
+        befund = trage_app_kennung_ein(reg, ich)
+        if befund != PASSEND and ich.get('anschreibname'):
+            vergiss_app_kennung(reg, ich)
     fremde = [e for e in eintrag if e.get('kennung') != ich.get('kennung')]
 
     zeilen = [
@@ -57,18 +181,12 @@ def main():
         hinweis = reg.unterscheidungs_hinweis(ich, eintrag)
         if hinweis:
             zeilen.append(hinweis)
+    elif befund == STARTEND:
+        zeilen.append('Deine Anschreibadresse (local_...) trägt dieser Hook bei der ersten Eingabe selbst ein.')
+        with open(merker(ich), 'w'):
+            pass
     else:
-        zeilen += [
-            '',
-            'PFLICHTSCHRITT, einmal je Sitzung: Die Adresse oben ist NICHT der Name, unter dem '
-            'SendMessage dich erreicht, und der Sitzungstitel auch nicht (ADR-2026-08-29-211414).',
-            'Ruf einmal ListAgents auf - die erste Zeile nennt deinen Namen - und trage ihn ein.',
-            'Der Name allein genügt nicht, wenn ihn eine zweite Sitzung auch trägt: leg die '
-            'vollständige Ausgabe in eine Datei und übergib sie, dann trägt das Werkzeug die '
-            'unterscheidende Referenz selbst nach (ADR-2026-09-01-195703).',
-            '    %s "<name>" --peers <datei>' % reg.werkzeug_aufruf('melde-namen.py'),
-            'Ohne das kann dich keine andere Sitzung anschreiben.',
-        ]
+        zeilen += [''] + pflichtschritt(reg)
     if fremde:
         zeilen.append('')
         zeilen.append('Weitere eingetragene Sitzungen (%d):' % len(fremde))
@@ -85,9 +203,7 @@ def main():
                   '"<repo>/<strang> · <rolle> · <kennung>" (Rolle aus bau, abnahme, beobachtung). '
                   'Der Titel beschriftet die Sitzung für Jürgen, er ist nicht die Adresse.')
 
-    print(json.dumps({'hookSpecificOutput': {
-        'hookEventName': 'SessionStart',
-        'additionalContext': '\n'.join(zeilen)}}, ensure_ascii=False))
+    melde('SessionStart', zeilen)
     return 0
 
 

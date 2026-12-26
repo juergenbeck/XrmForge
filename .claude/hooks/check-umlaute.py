@@ -23,6 +23,12 @@ sichtbar). Alle anderen Textdateien nur in der NEU geschriebenen Passage aus dem
 Tool-Input (Edit.new_string / Write.content / MultiEdit.edits), weil der Bestand
 Alt-Drift trägt und eine Ganzdatei-Warnung bei jedem Edit Rauschen erzeugen würde.
 
+Außerhalb von .md zählt nur Text (ADR-2026-12-26-105840 im Repo claudecode): Gemeldet wird ein
+Wort, das frei in einem deutschen Satz steht (Kommentar, Docstring, Zeichenkette, Textzeile), nicht
+als Bezeichner im Code. 97 % der früheren Meldungen zu Code trafen Bezeichner. Texte unter vier
+Wörtern meldet er nur in Kommentaren, solche mit Platzhaltern in geschweiften Klammern und Zeilen
+über MAX_LINE Zeichen gar nicht; dort warnt weiter die Commit-Prüfung, deren Bibliothek unverändert ist.
+
 Kein Dateinamen-Check: Dateinamen dürfen laut Konvention ASCII-Surrogate
 verwenden, nur Datei-INHALTE sind umlautpflichtig.
 """
@@ -45,6 +51,58 @@ BINARY_EXT = {
     '.mkv', '.woff', '.woff2', '.ttf', '.otf', '.eot', '.exe', '.dll', '.pdb', '.so',
     '.dylib', '.bin', '.dat', '.class', '.jar', '.pyc', '.o', '.a', '.lib', '.nupkg', '.snk',
 }
+
+
+# Längere Zeilen sind minifizierter Code oder Daten.
+MAX_LINE = 2000
+
+# Kommentar- oder Docstring-Anfang; der Rest der Zeile ist sein Text.
+_RE_COMMENT = re.compile(r'(?:^\s*\*|(?:^\s*|\s)(?:#|//|/\*|<!--|"""))\s?(.*)$')
+# Wörter, an denen ein deutscher Satz zu erkennen ist, freistehend und nicht als Bezeichner.
+_RE_GERMAN = re.compile(
+    r'(?<![\w.\-/])(der|die|das|und|nicht|mit|auf|ist|ein|eine|einen|den|dem|des|zum|zur|im|von|aus|'
+    r'als|bei|nur|kein|keine|wird|werden|sind|f(?:ue|ü)r|(?:ue|ü)ber|muss|kann|oder|auch|noch|wenn|schon|damit|'
+    r'konnte|beim)(?![\w(=\[]|\.\w)', re.IGNORECASE)
+# Wörter, die einen knappen Kommentar als englisch ausweisen.
+_RE_ENGLISH = re.compile(
+    r'(?<![\w-])(the|a|an|of|to|is|are|and|or|for|not|with|left|when|if|this|that|it|on|by|from|as|be|'
+    r'no|only|must|has|have|was|does|do|at|its|but|than|then|into|per|via|after|before|all|any|each|'
+    r'same|old|new|get|set)(?![\w-])', re.IGNORECASE)
+_RE_QUOTED = re.compile(r'"([^"]*)"|\'([^\']*)\'|`([^`]*)`|>([^<>]+)<')
+_RE_CODE_LINE = re.compile(r'[={};]|\w\(|\b(def|return|for|if|import|const|let)\b')
+_RE_CODE_TEXT = re.compile(r'[{};]|==|\w\(|\w\.\w+\(')
+_RE_PLAIN_TEXT = re.compile(r'[A-Za-zÄÖÜäöüß ,.:;?!()\-]+')
+
+
+def is_free_word(word, text):
+    """Steht das Wort frei im Text, also nicht als Teil eines Bezeichners, Pfads oder Aufrufs?"""
+    return re.search(r'(?<![\w.\-/$`"\'\[{<#:@])(?<!\w\()' + re.escape(word)
+                     + r'(?![\w(=\[`"\'\]}>]|:(?!\s|$)|\.\w|\s*=|-\w)', text)
+
+
+def is_german_sentence(word, text):
+    return bool(len(text.split()) >= 4 and is_free_word(word, text) and _RE_GERMAN.search(text))
+
+
+def is_short_comment(word, text):
+    """Knapper Kommentar aus reinen Wörtern ohne englisches Funktionswort („Ausnahme möglich?“)."""
+    text = re.sub(r'\s*(?:-->|\*/|""")?\s*$', '', text)
+    return bool(len(text.split()) >= 2 and is_free_word(word, text) and _RE_PLAIN_TEXT.fullmatch(text)
+                and '--' not in text and not _RE_ENGLISH.search(text)
+                and not re.search(r'[a-z][A-Z]|\w\.\w|\w\(', text))
+
+
+def is_prose_hit(word, line):
+    """Gehört der Treffer in einer Programmdatei zu deutschem Text statt zu Code?"""
+    if len(line) > MAX_LINE:
+        return False
+    comment = _RE_COMMENT.search(line)
+    if comment and (is_german_sentence(word, comment.group(1)) or is_short_comment(word, comment.group(1))):
+        return True
+    texts = [part for groups in _RE_QUOTED.findall(line) for part in groups if part]
+    if not _RE_CODE_LINE.search(line):
+        texts.append(line)
+    return any(is_german_sentence(word, t) and not _RE_CODE_TEXT.search(t) for t in texts)
 
 
 def load_config(githooks_dir):
@@ -166,6 +224,10 @@ def main():
         hits = get_umlaut_violations(lines, cfg['fence_scope'] if is_md else None)
     except TypeError:
         hits = get_umlaut_violations(lines)  # ältere Lib ohne fence_scope
+    if not is_md:
+        # Je Zeile und Wort eine Meldung: Derselbe Wortlaut kann daneben als Bezeichner stehen.
+        unique = {(h['line'], h['match']): h for h in hits}.values()
+        hits = [h for h in unique if is_prose_hit(h['match'], h['text'])]
     if not hits:
         return 0
 
@@ -187,4 +249,7 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception:
+        sys.exit(0)
