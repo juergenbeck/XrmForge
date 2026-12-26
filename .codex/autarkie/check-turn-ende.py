@@ -2,7 +2,7 @@
 # GENERATED FILE. DO NOT EDIT.
 # Source: werkzeuge/hook-sync/templates/python/check-turn-ende.py
 # Template-Version: codex-autarkie-v1
-# Source-SHA256: bb701ace990cf7cf00f5dd662f3033db3654ff17e6c928a0b65ce5bd00c40a9b
+# Source-SHA256: 1ebddf4c0fcd0a56e231d55217844c0fa85ff43b2ee8cb217e45dcc002b2be45
 """Stop-Hook: hält den Turn fest, solange die Antwort einen grünen Schritt benennt.
 
 Entscheid: ADR-2026-09-03-113147 (Das Anhalten des Turns wird geregelt, nicht die Form
@@ -98,6 +98,8 @@ FRAGE = re.compile(
     r"soll der\b|soll das\b|sag bescheid,? (wenn|ob)\b|gib bescheid,? (wenn|ob)\b)",
     re.IGNORECASE,
 )
+# Verben, die sagen, was ist, nicht, was folgt; gilt in beiden Ich-Formen von ANSAGE.
+_STATE_VERBS = r"habe|hatte|heiße|stehe|sitze|bleibe|kenne"
 ANSAGE = re.compile(
     _WORD_START +
     r"(ich mache\b|mache ich\b|als nächstes\b|der nächste schritt\b|"
@@ -115,7 +117,11 @@ ANSAGE = re.compile(
     # Ankündigung strukturell. Die Gegenrichtung „jetzt \w+e ich" steht bewusst NICHT hier:
     # sie blockte am Bestand „Ab jetzt schreibe ich nicht mehr in state.md", also eine
     # Verneinung am Übergabeschluss (ADR-2026-09-04-170824).
-    r"ich \w+e jetzt\b|"
+    # „Ich heiße jetzt …" nennt einen Zustand; das Warten auf einen Lauf ist ebenso kein
+    # Schritt, solange der Satz nicht Jürgen nennt (Nachtrag 26.12.2026, ADR-2026-12-25-194935).
+    r"ich (?!(?:" + _STATE_VERBS + r") jetzt\b)"
+    r"(?!warte jetzt(?:, bis| darauf,? dass| nur noch auf)\b"
+    r"(?![^.!?\n]*\b(?:du|dein\w*|dich|dir|jürgen\w*)\b))\w+e jetzt\b|"
     # Die Ich-Form im Präsens, GENERISCH. Drei Einzelfälle in drei Tagen (erfassen,
     # schreiben, sortieren) haben gezeigt, dass eine Verbliste die Ankündigung nicht
     # fängt: sie ist endlich, die Sprache nicht. Gemessen tragen 2.772 Antworten eine
@@ -128,9 +134,9 @@ ANSAGE = re.compile(
     # Messung abgeschlossen" als Ankündigung gelten. Was die Form NICHT leistet, ist die
     # Unterscheidung von „ich tue etwas Konkretes" und „ich frage, was du willst" - dafür
     # bleibt ERLAUBT der Filter (ADR-2026-09-05-011212).
-    r"\bich\s+(?!(?:habe|hatte|bin|war|kann|konnte|muss|musste|will|wollte|soll|sollte|"
+    r"\bich\s+(?!(?:" + _STATE_VERBS + r"|bin|war|kann|konnte|muss|musste|will|wollte|soll|sollte|"
     r"darf|durfte|werde|wurde|wäre|hätte|würde|möchte|denke|glaube|finde|meine|sehe|"
-    r"verstehe|danke|freue|hoffe|vermute|melde|sage|antworte|frage|warte|bleibe|stehe|"
+    r"verstehe|danke|freue|hoffe|vermute|melde|sage|antworte|frage|warte|"
     r"lasse|bitte)\b)[a-zäöüß]{3,}e\b)",
     re.IGNORECASE,
 )
@@ -1786,6 +1792,21 @@ def selbstprobe_verneinung():
         ("Es passt gut, weil der Text die Dauer der Tests gleich klärt.", False),
         ("Für dich sehe ich beim Test keinen Anlass.", False),
         ("_Ich kläre den Test._", True),
+        # Zustand statt Schritt (Meldung vom 26.12.2026) und Warten auf einen Lauf.
+        ("Ich heiße jetzt [Testlauf](#local_1), vorher stand dort ein anderer Name. Der Test ist fertig.", False),
+        ("Ich heiße „Testlauf · bau“.", False),
+        ("Ich stehe jetzt unter „Ruht“, der Test ist fertig.", False),
+        ("Ich kenne jetzt die Ursache des Testfehlers.", False),
+        ("Ich sitze davor, der Test ist fertig.", False),
+        ("Ich bekomme jetzt den Test wieder zum Laufen.", True),
+        ("Ich warte jetzt nur noch auf die Freigabe von Jürgen für den Test.", True),
+        ("Ich habe jetzt festgelegt, was der Test zeigt.", False),
+        ("Der Test ist gestartet. Ich warte jetzt, bis der zweite Lauf fertig wird.", False),
+        ("Ich warte jetzt darauf, dass der Test endet.", False),
+        ("Ich warte jetzt nur noch auf Klaus' Test.", False),
+        ("Ich warte jetzt, bis du den Test freigibst.", True),
+        ("Ich warte jetzt nur noch auf deine Freigabe für den Test.", True),
+        ("Ich heiße jetzt Testlauf. Ich baue jetzt den Test.", True),
         # Gegenfälle aus dem Auftrag: „nicht“ an anderer Stelle.
         ("Ich committe das jetzt, das ist nicht rot.", True),
         ("Ich warte nicht länger und baue als Nächstes die Messung.", True),
